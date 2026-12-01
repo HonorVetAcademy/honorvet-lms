@@ -330,43 +330,99 @@ async function deleteSub(id) {
   } catch (e) { toast('Could not delete: ' + e.message, 'error'); }
 }
 
-// ── Team insights (admin / hr) ──────────────────────────────────
+// ── Team insights (admin / hr): overall view across all managers and teams ──
+const SHORT = ['Sourcing', 'ATS usage', 'Interview scheduling', 'Offer & closing', 'Rapport building',
+  'Credentialing & licensure', 'Pay package', 'Per diem & tax home', 'Objection handling', 'Negotiation'];
+let insightsTeam = '';
+
+const teamOf = s => (s.team || 'No team').trim();
+function insightSubs() { return insightsTeam ? submissions.filter(s => teamOf(s) === insightsTeam) : submissions; }
+function setInsightsTeam(v) { insightsTeam = v; renderInsights(); }
+const scoreFor = (s, topic, i) => (s.ratings.find(x => x.topic === topic) || s.ratings[i] || {}).score;
+const avgOf = arr => arr.length ? arr.reduce((n, x) => n + x, 0) / arr.length : null;
+const cellClass = v => v == null ? '' : pillClass(v);
+
 function renderInsights() {
   const area = document.getElementById('insights-area');
   if (!isAdmin) return;
   if (!submissions.length) {
-    area.innerHTML = `<div class="empty-state"><strong>No data yet</strong><p>Once managers submit observations, topic averages and flagged recruiters appear here.</p></div>`;
+    area.innerHTML = `<div class="empty-state"><strong>No data yet</strong><p>Once managers submit observations, topic averages, team comparisons and flagged recruiters appear here.</p></div>`;
     return;
   }
-  const managers = new Set(submissions.map(s => s.manager_id)).size;
-  const overall = submissions.reduce((n, s) => n + Number(s.average), 0) / submissions.length;
-  const rows = TOPICS.map((topic, i) => {
-    const rs = submissions.map(s => ({ s, r: s.ratings.find(x => x.topic === topic) || s.ratings[i] })).filter(x => x.r);
-    const avg = rs.reduce((n, x) => n + x.r.score, 0) / (rs.length || 1);
-    const low = rs.filter(x => x.r.score <= 2).length;
-    const flags = rs.filter(x => x.r.focus).map(x => ({ who: x.r.focus, mgr: x.s.manager_name }));
-    return { topic, avg, count: rs.length, low, flags };
+  const teams = [...new Set(submissions.map(teamOf))].sort();
+  if (insightsTeam && !teams.includes(insightsTeam)) insightsTeam = '';
+  const subs = insightSubs();
+
+  // One matrix row per manager + team, averaging that manager's submissions
+  const groups = {};
+  subs.forEach(s => {
+    const key = s.manager_id + '|' + teamOf(s).toLowerCase();
+    (groups[key] = groups[key] || { team: teamOf(s), manager: s.manager_name, subs: [] }).subs.push(s);
+  });
+  const matrixRows = Object.values(groups).map(g => {
+    const cells = TOPICS.map((t, i) => avgOf(g.subs.map(s => scoreFor(s, t, i)).filter(v => v != null)));
+    return { ...g, cells, overall: avgOf(cells.filter(v => v != null)) };
+  }).sort((a, b) => a.overall - b.overall);
+  const allCells = TOPICS.map((t, i) => avgOf(subs.map(s => scoreFor(s, t, i)).filter(v => v != null)));
+  const overall = avgOf(subs.map(s => Number(s.average)));
+
+  const topicRows = TOPICS.map((topic, i) => {
+    const rs = subs.map(s => ({ s, r: s.ratings.find(x => x.topic === topic) || s.ratings[i] })).filter(x => x.r);
+    return { topic, avg: avgOf(rs.map(x => x.r.score)), count: rs.length, low: rs.filter(x => x.r.score <= 2).length,
+             flags: rs.filter(x => x.r.focus).map(x => ({ who: x.r.focus, mgr: x.s.manager_name, team: teamOf(x.s) })) };
   }).sort((a, b) => a.avg - b.avg);
+
   const tile = (label, value) => `<div class="card card-body" style="text-align:center;padding:16px 10px">
     <div style="font-size:26px;font-weight:800;font-variant-numeric:tabular-nums">${value}</div>
     <div style="font-size:12px;color:var(--text-muted)">${label}</div></div>`;
+  const cell = v => `<td style="text-align:center;padding:6px"><span class="pill ${cellClass(v)}" style="min-width:42px">${v == null ? '—' : fmt1(v)}</span></td>`;
+
   area.innerHTML = `
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:18px">
-      ${tile('Observations', submissions.length)}${tile('Managers', managers)}${tile('Average score', fmt1(overall) + ' / 5')}
-      ${tile('Topics averaging under 3', rows.filter(r => r.avg < 3).length)}
-    </div>
-    <div class="section-head">
-      <div class="section-title">Topics, weakest first</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px">
+      <div style="display:flex;align-items:center;gap:10px">
+        <label class="form-label" for="insights-team" style="margin:0">Showing</label>
+        <select class="mini-select" id="insights-team" onchange="setInsightsTeam(this.value)">
+          <option value="">All teams and managers</option>
+          ${teams.map(t => `<option value="${escHtml(t)}" ${t === insightsTeam ? 'selected' : ''}>${escHtml(t)}</option>`).join('')}
+        </select>
+      </div>
       <button class="btn btn-secondary btn-sm" onclick="exportCsv()">Export CSV</button>
     </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:22px">
+      ${tile('Observations', subs.length)}
+      ${tile('Managers', new Set(subs.map(s => s.manager_id)).size)}
+      ${tile('Teams', new Set(subs.map(teamOf)).size)}
+      ${tile('Overall average', fmt1(overall) + ' / 5')}
+      ${tile('Topics averaging under 3', allCells.filter(v => v != null && v < 3).length)}
+    </div>
+
+    <div class="section-head"><div class="section-title">Overall: every manager and team by topic</div></div>
+    <div class="table-wrap" style="margin-bottom:26px"><table>
+      <thead><tr><th style="min-width:150px">Team / manager</th>${SHORT.map(l => `<th style="text-align:center;font-size:11px;min-width:78px">${escHtml(l)}</th>`).join('')}<th style="text-align:center">Overall</th></tr></thead>
+      <tbody>
+        ${matrixRows.map(r => `<tr>
+          <td><strong>${escHtml(r.team)}</strong><div style="font-size:12px;color:var(--text-muted)">${escHtml(r.manager)}${r.subs.length > 1 ? ` · ${r.subs.length} observations` : ''}</div></td>
+          ${r.cells.map(cell).join('')}
+          <td style="text-align:center;padding:6px"><span class="pill ${cellClass(r.overall)}" style="min-width:42px"><b>${fmt1(r.overall)}</b></span></td>
+        </tr>`).join('')}
+        <tr style="background:var(--surface)">
+          <td><strong>All ${insightsTeam ? escHtml(insightsTeam) : 'teams'}</strong><div style="font-size:12px;color:var(--text-muted)">Average of ${matrixRows.length} manager${matrixRows.length !== 1 ? 's' : ''}</div></td>
+          ${allCells.map(cell).join('')}
+          <td style="text-align:center;padding:6px"><span class="pill ${cellClass(overall)}" style="min-width:42px"><b>${fmt1(overall)}</b></span></td>
+        </tr>
+      </tbody></table></div>
+
+    <div class="section-head"><div class="section-title">Topics, weakest first</div></div>
     <div class="table-wrap"><table>
       <thead><tr><th>Topic</th><th>Average</th><th>Rated 1–2</th><th>Recruiters flagged by managers</th></tr></thead>
-      <tbody>${rows.map(r => `<tr>
+      <tbody>${topicRows.map(r => `<tr>
         <td style="max-width:300px">${escHtml(r.topic)}</td>
         <td style="white-space:nowrap"><span class="pill ${pillClass(r.avg)}">${fmt1(r.avg)}</span></td>
         <td>${r.low} of ${r.count}</td>
-        <td style="font-size:12.5px">${r.flags.length ? r.flags.map(f => `<div>${escHtml(f.who)} <span style="color:var(--text-muted)">(${escHtml(f.mgr)})</span></div>`).join('') : '<span style="color:var(--text-muted)">—</span>'}</td>
-      </tr>`).join('')}</tbody></table></div>`;
+        <td style="font-size:12.5px">${r.flags.length ? r.flags.map(f => `<div>${escHtml(f.who)} <span style="color:var(--text-muted)">(${escHtml(f.mgr)}${f.team !== 'No team' ? ', ' + escHtml(f.team) : ''})</span></div>`).join('') : '<span style="color:var(--text-muted)">—</span>'}</td>
+      </tr>`).join('')}</tbody></table></div>
+    <div class="form-hint" style="margin-top:10px">Scores are averages out of 5. Red is under 2.5, yellow is 2.5–3.7, green is 3.8 and above. When a manager has submitted more than once, their row averages all their observations.</div>`;
 }
 
 function csvCell(v) {
@@ -377,7 +433,7 @@ function csvCell(v) {
 function exportCsv() {
   const head = ['Observed on', 'Manager', 'Team', 'Topic', 'Score', 'Recruiters needing focus', 'Overall comments'];
   const lines = [head.map(csvCell).join(',')];
-  submissions.forEach(s => s.ratings.forEach(r =>
+  insightSubs().forEach(s => s.ratings.forEach(r =>
     lines.push([s.observed_on, s.manager_name, s.team, r.topic, r.score, r.focus, s.overall_notes].map(csvCell).join(','))));
   saveFile(`TNI_submissions_${todayStr()}.csv`, '﻿' + lines.join('\r\n'), 'text/csv');
 }
