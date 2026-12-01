@@ -45,6 +45,17 @@
     .tni-track { height: 6px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
     .tni-fill { height: 100%; width: 0; background: var(--red); border-radius: 999px; transition: width .25s ease; }
     .tni-bar.complete .tni-fill { background: var(--success); }
+    .tni-vert-label { font-size: 13px; font-weight: 700; margin: 4px 0 10px; }
+    .tni-verts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 20px; }
+    .tni-vert { display: flex; flex-direction: column; gap: 2px; text-align: left; font: inherit; padding: 12px 14px; border: 1.5px solid var(--border); border-radius: var(--radius); background: var(--white); color: var(--ink); cursor: pointer; transition: border-color .12s, background .12s; }
+    .tni-vert b { font-size: 14px; }
+    .tni-vert span { font-size: 11.5px; color: var(--text-muted); }
+    .tni-vert:hover:not(:disabled) { border-color: var(--ink); }
+    .tni-vert.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+    .tni-vert.on span { color: rgba(255,255,255,.7); }
+    .tni-vert:disabled { opacity: .55; cursor: not-allowed; background: var(--surface); }
+    .tni-vert:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+    .vtag { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); white-space: nowrap; }
     .pill { display: inline-block; font-weight: 700; font-size: 12px; padding: 2px 10px; border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .pill-low { background: var(--red-light); color: var(--red); }
     .pill-mid { background: var(--warning-bg); color: var(--warning); }
@@ -122,18 +133,41 @@
 <script>
 document.getElementById('app-name').textContent = APP_CONFIG.appName;
 
-const TOPICS = [
-  'Candidate sourcing (Boolean search, job boards, referrals)',
-  'ATS tool usage',
-  'Interview scheduling and coordination',
-  'Offer negotiation and closing',
-  'Rapport Building',
-  'Healthcare credentialing and licensure, including Compact vs. non-compact state licensure (NLC)',
-  'Pay package structure (bill rate, pay rate, stipends)',
-  'Per diem and tax home basics',
-  'Communication and objection handling',
-  'Negotiation skills',
-];
+// One observation form per vertical. `topic` is the wording saved with each submission, so don't edit it once
+// submissions exist for that vertical; `title`/`hint`/`short` are display-only.
+// A vertical with no topics shows as "Topics coming soon" and can't be submitted yet.
+const T = (topic, title, hint, short) => ({ topic, title: title || topic, hint: hint || '', short: short || title || topic });
+const VERTICALS = {
+  'Healthcare': { topics: [
+    T('Candidate sourcing (Boolean search, job boards, referrals)', 'Candidate sourcing', 'Boolean search, job boards, referrals', 'Sourcing'),
+    T('ATS tool usage', 'ATS tool usage', '', 'ATS usage'),
+    T('Interview scheduling and coordination', 'Interview scheduling and coordination', '', 'Interview scheduling'),
+    T('Offer negotiation and closing', 'Offer negotiation and closing', '', 'Offer & closing'),
+    T('Rapport Building', 'Rapport building', '', 'Rapport building'),
+    T('Healthcare credentialing and licensure, including Compact vs. non-compact state licensure (NLC)', 'Healthcare credentialing and licensure', 'Including Compact vs. non-compact state licensure (NLC)', 'Credentialing & licensure'),
+    T('Pay package structure (bill rate, pay rate, stipends)', 'Pay package structure', 'Bill rate, pay rate, stipends', 'Pay package'),
+    T('Per diem and tax home basics', 'Per diem and tax home basics', '', 'Per diem & tax home'),
+    T('Communication and objection handling', 'Communication and objection handling', '', 'Objection handling'),
+    T('Negotiation skills', 'Negotiation skills', '', 'Negotiation'),
+  ] },
+  'IT': { topics: [
+    T('JobDiva Refresher', 'JobDiva refresher', '', 'JobDiva'),
+    T('PTO and Per diem', 'PTO and per diem', '', 'PTO & per diem'),
+    T('Soft Skills Refresher', 'Soft skills refresher', '', 'Soft skills'),
+    T('Job Description (JD) Reading Refresher', 'Job description (JD) reading refresher', '', 'JD reading'),
+    T('Resume Reading & Formatting Refresher', 'Resume reading and formatting refresher', '', 'Resume reading'),
+    T('Basic Compliance Refresher', 'Basic compliance refresher', '', 'Compliance'),
+    T('Call & Voicemail Introduction Training', 'Call and voicemail introduction training', '', 'Call & voicemail'),
+    T('Pay Rate Negotiation Skills', 'Pay rate negotiation skills', '', 'Pay rate negotiation'),
+    T('Visas', 'Visas', '', 'Visas'),
+  ] },
+  'Non-IT': { topics: [] },
+  'Pharma': { topics: [] },
+  'BFSI':   { topics: [] },
+};
+const VERT_KEYS = Object.keys(VERTICALS);
+const topicsOf = v => (VERTICALS[v] || VERTICALS.Healthcare).topics;
+const verticalOf = s => VERTICALS[s.vertical] ? s.vertical : 'Healthcare';   // rows saved before verticals existed were all Healthcare
 
 let currentUser = null, isAdmin = false, submissions = [], tab = 'form', busy = false, lastText = '';
 
@@ -173,22 +207,29 @@ const pillClass = score => score <= 2.4 ? 'pill-low' : score >= 3.8 ? 'pill-high
 const fmt1 = n => (Math.round(n * 10) / 10).toFixed(1);
 
 // ── Form ────────────────────────────────────────────────────────
-// Display titles for the form. TOPICS (above) keeps the full wording that is saved with each submission.
-const TOPIC_HINT = [
-  ['Candidate sourcing', 'Boolean search, job boards, referrals'],
-  ['ATS tool usage', ''],
-  ['Interview scheduling and coordination', ''],
-  ['Offer negotiation and closing', ''],
-  ['Rapport building', ''],
-  ['Healthcare credentialing and licensure', 'Including Compact vs. non-compact state licensure (NLC)'],
-  ['Pay package structure', 'Bill rate, pay rate, stipends'],
-  ['Per diem and tax home basics', ''],
-  ['Communication and objection handling', ''],
-  ['Negotiation skills', ''],
-];
 const SCALE = [['Major gap', '#C41208'], ['Needs work', '#D9601A'], ['Meets bar', '#C99700'], ['Strong', '#4E9A3A'], ['Excellent', '#0A7C4E']];
 
+let formVertical = null, draftMeta = {};
+try { const v = localStorage.getItem('tniVertical'); if (VERTICALS[v] && VERTICALS[v].topics.length) formVertical = v; } catch (e) {}
+
+function rememberMeta() {
+  ['f-manager', 'f-team', 'f-date'].forEach(id => { const el = document.getElementById(id); if (el) draftMeta[id] = el.value; });
+}
+function newForm() { draftMeta = {}; renderForm(); }
+function anyRated() { return !!document.querySelector('.tni-scale input:checked'); }
+
+function pickVertical(v) {
+  if (!VERTICALS[v].topics.length || v === formVertical) return;
+  if (formVertical && anyRated() && !confirm(`Switch to the ${v} form? The ratings you have entered for ${formVertical} will be cleared.`)) return;
+  rememberMeta();
+  formVertical = v;
+  try { localStorage.setItem('tniVertical', v); } catch (e) {}
+  renderForm();
+}
+
 function renderForm() {
+  const topics = formVertical ? topicsOf(formVertical) : [];
+  const m = id => draftMeta[id];
   document.getElementById('form-area').innerHTML = `
     <div class="card tni-intro">
       <div class="tni-intro-copy">
@@ -199,35 +240,45 @@ function renderForm() {
       <div class="tni-intro-fields">
         <div class="form-group" style="margin:0">
           <label class="form-label" for="f-manager">Manager name</label>
-          <input class="form-input" id="f-manager" value="${escHtml(currentUser.name || '')}" placeholder="Full name">
+          <input class="form-input" id="f-manager" value="${escHtml(m('f-manager') ?? currentUser.name ?? '')}" placeholder="Full name">
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
           <div class="form-group" style="margin:0">
-            <label class="form-label" for="f-team">Team / vertical</label>
-            <input class="form-input" id="f-team" value="${escHtml(currentUser.department || '')}" placeholder="e.g. Travel Nursing">
+            <label class="form-label" for="f-team">Team</label>
+            <input class="form-input" id="f-team" value="${escHtml(m('f-team') ?? currentUser.department ?? '')}" placeholder="e.g. Travel Nursing">
           </div>
           <div class="form-group" style="margin:0">
             <label class="form-label" for="f-date">Observation date</label>
-            <input class="form-input" id="f-date" type="date" value="${todayStr()}">
+            <input class="form-input" id="f-date" type="date" value="${escHtml(m('f-date') || todayStr())}">
           </div>
         </div>
       </div>
     </div>
 
+    <div class="tni-vert-label" id="vert-label">Which vertical does your team work in?</div>
+    <div class="tni-verts" role="radiogroup" aria-labelledby="vert-label">
+      ${VERT_KEYS.map(k => {
+        const ready = VERTICALS[k].topics.length > 0;
+        return `<button type="button" class="tni-vert${k === formVertical ? ' on' : ''}" role="radio" aria-checked="${k === formVertical}" ${ready ? '' : 'disabled'} onclick="pickVertical('${k}')">
+          <b>${escHtml(k)}</b><span>${ready ? VERTICALS[k].topics.length + ' topics' : 'Topics coming soon'}</span></button>`;
+      }).join('')}
+    </div>
+
+    ${!formVertical ? `<div class="empty-state" style="margin-top:6px"><strong>Choose a vertical to start</strong><p>Each vertical has its own set of topics.</p></div>` : `
     <div class="tni-guide" aria-label="Rating guide">
       ${SCALE.map(([l, c], i) => `<div style="--c:${c}"><b>${i + 1}</b>${l}</div>`).join('')}
     </div>
 
-    ${TOPICS.map((t, i) => `
+    ${topics.map((t, i) => `
       <section class="tni-q" id="q-${i}" style="--c:${SCALE[0][1]}">
         <div class="tni-q-head">
           <span class="tni-num">${i + 1}</span>
           <div>
-            <div class="tni-q-title">${escHtml(TOPIC_HINT[i][0])}</div>
-            ${TOPIC_HINT[i][1] ? `<div class="tni-q-hint">${escHtml(TOPIC_HINT[i][1])}</div>` : ''}
+            <div class="tni-q-title">${escHtml(t.title)}</div>
+            ${t.hint ? `<div class="tni-q-hint">${escHtml(t.hint)}</div>` : ''}
           </div>
         </div>
-        <div class="tni-scale" role="radiogroup" aria-label="Rating for ${escHtml(TOPIC_HINT[i][0])}">
+        <div class="tni-scale" role="radiogroup" aria-label="Rating for ${escHtml(t.title)}">
           ${SCALE.map(([l, c], si) => `<label style="--c:${c}"><input type="radio" name="rate-${i}" value="${si + 1}"><span class="pip"><b>${si + 1}</b><span>${l}</span></span></label>`).join('')}
         </div>
         <button type="button" class="tni-flag-btn" id="flagbtn-${i}" onclick="toggleFlag(${i})">+ Name recruiters needing focus</button>
@@ -246,14 +297,14 @@ function renderForm() {
 
     <div class="tni-bar" id="tni-bar">
       <div class="tni-prog">
-        <div class="tni-prog-row"><span id="prog-label">0 of ${TOPICS.length} topics rated</span><span id="prog-avg"></span></div>
+        <div class="tni-prog-row"><span id="prog-label">0 of ${topics.length} topics rated</span><span id="prog-avg"></span></div>
         <div class="tni-track"><div class="tni-fill" id="prog-fill"></div></div>
       </div>
-      <button class="btn btn-secondary" type="button" onclick="if (confirm('Clear everything you have entered?')) renderForm()">Reset</button>
+      <button class="btn btn-secondary" type="button" onclick="if (confirm('Clear everything you have entered?')) newForm()">Reset</button>
       <button class="btn btn-primary" id="submit-btn" onclick="submitForm()">Submit observation</button>
-    </div>`;
+    </div>`}`;
   document.getElementById('form-area').onchange = e => { if (e.target.name && e.target.name.startsWith('rate-')) updateProgress(); };
-  updateProgress();
+  if (formVertical) updateProgress();
 }
 
 function toggleFlag(i) {
@@ -264,8 +315,8 @@ function toggleFlag(i) {
 }
 
 function updateProgress() {
-  const scores = [];
-  TOPICS.forEach((t, i) => {
+  const topics = topicsOf(formVertical), scores = [];
+  topics.forEach((t, i) => {
     const c = document.querySelector(`input[name="rate-${i}"]:checked`);
     const card = document.getElementById('q-' + i);
     if (!card) return;
@@ -273,10 +324,10 @@ function updateProgress() {
     if (c) { card.classList.remove('missing'); card.style.setProperty('--c', SCALE[+c.value - 1][1]); scores.push(+c.value); }
   });
   const n = scores.length;
-  document.getElementById('prog-label').textContent = n === TOPICS.length ? 'All topics rated' : `${n} of ${TOPICS.length} topics rated`;
+  document.getElementById('prog-label').textContent = n === topics.length ? 'All topics rated' : `${n} of ${topics.length} topics rated`;
   document.getElementById('prog-avg').textContent = n ? `Average so far ${fmt1(scores.reduce((a, b) => a + b, 0) / n)} / 5` : '';
-  document.getElementById('prog-fill').style.width = (n / TOPICS.length * 100) + '%';
-  document.getElementById('tni-bar').classList.toggle('complete', n === TOPICS.length);
+  document.getElementById('prog-fill').style.width = (n / topics.length * 100) + '%';
+  document.getElementById('tni-bar').classList.toggle('complete', n === topics.length);
 }
 
 function formError(msg) {
@@ -290,21 +341,22 @@ async function submitForm() {
   if (busy) return;
   const manager = document.getElementById('f-manager').value.trim();
   if (!manager) return formError('Enter your name first.');
-  const ratings = [];
-  for (let i = 0; i < TOPICS.length; i++) {
+  if (!formVertical) return formError('Choose your vertical first.');
+  const topics = topicsOf(formVertical), ratings = [];
+  for (let i = 0; i < topics.length; i++) {
     const c = document.querySelector(`input[name="rate-${i}"]:checked`);
     if (!c) {
-      const missing = TOPICS.map((_, k) => k).filter(k => !document.querySelector(`input[name="rate-${k}"]:checked`));
+      const missing = topics.map((_, k) => k).filter(k => !document.querySelector(`input[name="rate-${k}"]:checked`));
       missing.forEach(k => document.getElementById('q-' + k).classList.add('missing'));
       formError(`${missing.length} topic${missing.length > 1 ? 's' : ''} still need a rating (outlined in red).`);
       return document.getElementById('q-' + missing[0]).scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-    ratings.push({ topic: TOPICS[i], score: parseInt(c.value), focus: document.getElementById('focus-' + i).value.trim() });
+    ratings.push({ topic: topics[i].topic, score: parseInt(c.value), focus: document.getElementById('focus-' + i).value.trim() });
   }
   formError('');
   const average = Math.round(ratings.reduce((n, r) => n + r.score, 0) / ratings.length * 10) / 10;
   const row = {
-    manager_id: currentUser.id, manager_name: manager,
+    manager_id: currentUser.id, manager_name: manager, vertical: formVertical,
     team: document.getElementById('f-team').value.trim() || null,
     observed_on: document.getElementById('f-date').value || todayStr(),
     ratings, average,
@@ -318,15 +370,15 @@ async function submitForm() {
     renderSubs(); renderInsights();
     renderThanks(saved);
   } catch (e) {
-    formError('Could not submit: ' + e.message + (/relation|schema cache/i.test(e.message) ? ' (Run supabase-tni.sql in the Supabase SQL Editor first.)' : ''));
+    formError('Could not submit: ' + e.message + (/relation|schema cache|vertical/i.test(e.message) ? ' (Run supabase-tni.sql and supabase-tni-verticals.sql in the Supabase SQL Editor first.)' : ''));
     btn.disabled = false; btn.textContent = 'Submit observation';
   } finally { busy = false; }
 }
 
 function summaryText(s) {
   const L = ['TRAINING NEEDS IDENTIFICATION: MANAGER OBSERVATION FORM', 'HonorVet Technologies', '',
-    'Manager: ' + s.manager_name];
-  if (s.team) L.push('Team/Vertical: ' + s.team);
+    'Manager: ' + s.manager_name, 'Vertical: ' + verticalOf(s)];
+  if (s.team) L.push('Team: ' + s.team);
   L.push('Observation date: ' + s.observed_on, 'Average score: ' + fmt1(s.average) + ' / 5', '', 'TOPIC RATINGS');
   s.ratings.forEach((r, i) => L.push(`${i + 1}. ${r.topic}: ${r.score}/5` + (r.focus ? ' | Focus: ' + r.focus : '')));
   if (s.overall_notes) L.push('', 'OVERALL COMMENTS', s.overall_notes);
@@ -344,7 +396,7 @@ function renderThanks(s) {
   document.getElementById('form-area').innerHTML = `
     <div class="alert alert-success" style="margin-bottom:16px">Submitted. Thank you, the L&amp;D team can now see your observation.</div>
     <div class="card card-body" style="margin-bottom:16px">
-      <div class="card-title" style="margin-bottom:4px">${escHtml(s.manager_name)}${s.team ? ' · ' + escHtml(s.team) : ''}</div>
+      <div class="card-title" style="margin-bottom:4px">${escHtml(s.manager_name)} · ${escHtml(verticalOf(s))}${s.team ? ' · ' + escHtml(s.team) : ''}</div>
       <div class="card-text" style="margin-bottom:14px">Observed ${dayStr(s.observed_on)} · average <b>${fmt1(s.average)} / 5</b></div>
       ${ratingsTable(s)}
       ${s.overall_notes ? `<div style="margin-top:14px;font-size:13px;white-space:pre-wrap"><b>Overall comments:</b> ${escHtml(s.overall_notes)}</div>` : ''}
@@ -353,7 +405,7 @@ function renderThanks(s) {
       <button class="btn btn-secondary" onclick="downloadText('${s.id}')">Download as text file</button>
       <button class="btn btn-secondary" onclick="copyText('${s.id}')">Copy to clipboard</button>
       <button class="btn btn-secondary" onclick="window.print()">Print</button>
-      <button class="btn btn-primary" onclick="renderForm()">Submit another observation</button>
+      <button class="btn btn-primary" onclick="newForm()">Submit another observation</button>
     </div>`;
   window.scrollTo({ top: 0 });
 }
@@ -382,12 +434,13 @@ function renderSubs() {
     return;
   }
   area.innerHTML = `<div class="table-wrap"><table>
-    <thead><tr><th>Observed</th>${isAdmin ? '<th>Manager</th>' : ''}<th>Team</th><th>Average</th><th>Lowest topic</th><th></th></tr></thead>
+    <thead><tr><th>Observed</th>${isAdmin ? '<th>Manager</th>' : ''}<th>Vertical</th><th>Team</th><th>Average</th><th>Lowest topic</th><th></th></tr></thead>
     <tbody>${submissions.map(s => {
       const low = s.ratings.reduce((a, b) => b.score < a.score ? b : a, s.ratings[0]);
       return `<tr>
         <td style="white-space:nowrap">${dayStr(s.observed_on)}</td>
         ${isAdmin ? `<td><strong>${escHtml(s.manager_name)}</strong></td>` : ''}
+        <td><span class="vtag">${escHtml(verticalOf(s))}</span></td>
         <td>${escHtml(s.team || '—')}</td>
         <td><span class="pill ${pillClass(s.average)}">${fmt1(s.average)}</span></td>
         <td style="font-size:12.5px">${escHtml(low.topic.split(' (')[0])} <span style="color:var(--text-muted)">(${low.score}/5)</span></td>
@@ -400,7 +453,7 @@ function renderSubs() {
 
 function openDetail(id) {
   const s = submissions.find(x => x.id === id); if (!s) return;
-  document.getElementById('detail-title').textContent = `${s.manager_name}${s.team ? ' · ' + s.team : ''}`;
+  document.getElementById('detail-title').textContent = `${s.manager_name} · ${verticalOf(s)}${s.team ? ' · ' + s.team : ''}`;
   document.getElementById('detail-body').innerHTML = `
     <div class="card-text" style="margin-bottom:14px">Observed ${dayStr(s.observed_on)} · average <b>${fmt1(s.average)} / 5</b> · submitted ${fmtDateTime(s.created_at)}</div>
     ${ratingsTable(s)}
@@ -423,13 +476,13 @@ async function deleteSub(id) {
   } catch (e) { toast('Could not delete: ' + e.message, 'error'); }
 }
 
-// ── Team insights (admin / hr): overall view across all managers and teams ──
-const SHORT = ['Sourcing', 'ATS usage', 'Interview scheduling', 'Offer & closing', 'Rapport building',
-  'Credentialing & licensure', 'Pay package', 'Per diem & tax home', 'Objection handling', 'Negotiation'];
-let insightsTeam = '';
+// ── Team insights (admin / hr): one vertical at a time, because each vertical has its own topics ──
+let insightsVert = '', insightsTeam = '';
 
 const teamOf = s => (s.team || 'No team').trim();
-function insightSubs() { return insightsTeam ? submissions.filter(s => teamOf(s) === insightsTeam) : submissions; }
+const vertSubs = v => submissions.filter(s => verticalOf(s) === v);
+function insightSubs() { const base = vertSubs(insightsVert); return insightsTeam ? base.filter(s => teamOf(s) === insightsTeam) : base; }
+function setInsightsVert(v) { insightsVert = v; insightsTeam = ''; renderInsights(); }
 function setInsightsTeam(v) { insightsTeam = v; renderInsights(); }
 const scoreFor = (s, topic, i) => (s.ratings.find(x => x.topic === topic) || s.ratings[i] || {}).score;
 const avgOf = arr => arr.length ? arr.reduce((n, x) => n + x, 0) / arr.length : null;
@@ -442,9 +495,21 @@ function renderInsights() {
     area.innerHTML = `<div class="empty-state"><strong>No data yet</strong><p>Once managers submit observations, topic averages, team comparisons and flagged recruiters appear here.</p></div>`;
     return;
   }
-  const teams = [...new Set(submissions.map(teamOf))].sort();
+  const live = VERT_KEYS.filter(k => VERTICALS[k].topics.length || vertSubs(k).length);
+  if (!insightsVert || !live.includes(insightsVert)) insightsVert = live.find(k => vertSubs(k).length) || live[0];
+  const topics = topicsOf(insightsVert);
+  const vAll = vertSubs(insightsVert);
+  const teams = [...new Set(vAll.map(teamOf))].sort();
   if (insightsTeam && !teams.includes(insightsTeam)) insightsTeam = '';
   const subs = insightSubs();
+
+  // Overview across verticals (each on its own topics, so only the average is comparable)
+  const overview = live.map(k => {
+    const vs = vertSubs(k), ts = topicsOf(k);
+    const cells = ts.map((t, i) => avgOf(vs.map(x => scoreFor(x, t.topic, i)).filter(v => v != null)));
+    let weakest = null; cells.forEach((v, i) => { if (v != null && (weakest == null || v < cells[weakest])) weakest = i; });
+    return { k, n: vs.length, mgrs: new Set(vs.map(x => x.manager_id)).size, avg: avgOf(vs.map(x => Number(x.average))), weakest: weakest == null ? null : { t: ts[weakest].short, v: cells[weakest] } };
+  });
 
   // One matrix row per manager + team, averaging that manager's submissions
   const groups = {};
@@ -453,35 +518,50 @@ function renderInsights() {
     (groups[key] = groups[key] || { team: teamOf(s), manager: s.manager_name, subs: [] }).subs.push(s);
   });
   const matrixRows = Object.values(groups).map(g => {
-    const cells = TOPICS.map((t, i) => avgOf(g.subs.map(s => scoreFor(s, t, i)).filter(v => v != null)));
+    const cells = topics.map((t, i) => avgOf(g.subs.map(s => scoreFor(s, t.topic, i)).filter(v => v != null)));
     return { ...g, cells, overall: avgOf(cells.filter(v => v != null)) };
   }).sort((a, b) => a.overall - b.overall);
-  const allCells = TOPICS.map((t, i) => avgOf(subs.map(s => scoreFor(s, t, i)).filter(v => v != null)));
+  const allCells = topics.map((t, i) => avgOf(subs.map(s => scoreFor(s, t.topic, i)).filter(v => v != null)));
   const overall = avgOf(subs.map(s => Number(s.average)));
 
-  const topicRows = TOPICS.map((topic, i) => {
-    const rs = subs.map(s => ({ s, r: s.ratings.find(x => x.topic === topic) || s.ratings[i] })).filter(x => x.r);
-    return { topic, avg: avgOf(rs.map(x => x.r.score)), count: rs.length, low: rs.filter(x => x.r.score <= 2).length,
+  const topicRows = topics.map((t, i) => {
+    const rs = subs.map(s => ({ s, r: s.ratings.find(x => x.topic === t.topic) || s.ratings[i] })).filter(x => x.r);
+    return { topic: t.topic, avg: avgOf(rs.map(x => x.r.score)), count: rs.length, low: rs.filter(x => x.r.score <= 2).length,
              flags: rs.filter(x => x.r.focus).map(x => ({ who: x.r.focus, mgr: x.s.manager_name, team: teamOf(x.s) })) };
-  }).sort((a, b) => a.avg - b.avg);
+  }).filter(r => r.count).sort((a, b) => a.avg - b.avg);
 
   const tile = (label, value) => `<div class="card card-body" style="text-align:center;padding:16px 10px">
     <div style="font-size:26px;font-weight:800;font-variant-numeric:tabular-nums">${value}</div>
     <div style="font-size:12px;color:var(--text-muted)">${label}</div></div>`;
   const cell = v => `<td style="text-align:center;padding:6px"><span class="pill ${cellClass(v)}" style="min-width:42px">${v == null ? '—' : fmt1(v)}</span></td>`;
+  const pill = v => v == null ? '—' : `<span class="pill ${pillClass(v)}">${fmt1(v)}</span>`;
 
   area.innerHTML = `
+    <div class="section-head"><div class="section-title">All verticals</div></div>
+    <div class="table-wrap" style="margin-bottom:24px"><table>
+      <thead><tr><th>Vertical</th><th>Observations</th><th>Managers</th><th>Average</th><th>Weakest topic</th></tr></thead>
+      <tbody>${overview.map(o => `<tr style="cursor:pointer" onclick="setInsightsVert('${o.k}')">
+        <td><strong>${escHtml(o.k)}</strong>${o.k === insightsVert ? ' <span style="color:var(--text-muted);font-size:12px">(shown below)</span>' : ''}</td>
+        <td>${o.n}</td><td>${o.mgrs}</td><td>${pill(o.avg)}</td>
+        <td style="font-size:12.5px">${o.weakest ? `${escHtml(o.weakest.t)} <span style="color:var(--text-muted)">(${fmt1(o.weakest.v)})</span>` : '<span style="color:var(--text-muted)">No observations yet</span>'}</td>
+      </tr>`).join('')}</tbody></table></div>
+
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px">
-      <div style="display:flex;align-items:center;gap:10px">
-        <label class="form-label" for="insights-team" style="margin:0">Showing</label>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <label class="form-label" for="insights-vert" style="margin:0">Vertical</label>
+        <select class="mini-select" id="insights-vert" onchange="setInsightsVert(this.value)">
+          ${live.map(k => `<option value="${escHtml(k)}" ${k === insightsVert ? 'selected' : ''}>${escHtml(k)}</option>`).join('')}
+        </select>
+        <label class="form-label" for="insights-team" style="margin:0 0 0 6px">Team</label>
         <select class="mini-select" id="insights-team" onchange="setInsightsTeam(this.value)">
           <option value="">All teams and managers</option>
           ${teams.map(t => `<option value="${escHtml(t)}" ${t === insightsTeam ? 'selected' : ''}>${escHtml(t)}</option>`).join('')}
         </select>
       </div>
-      <button class="btn btn-secondary btn-sm" onclick="exportCsv()">Export CSV</button>
+      <button class="btn btn-secondary btn-sm" onclick="exportCsv()" ${subs.length ? '' : 'disabled'}>Export CSV</button>
     </div>
 
+    ${!subs.length ? `<div class="empty-state"><strong>No ${escHtml(insightsVert)} observations yet</strong><p>Results for this vertical appear here once a manager submits the ${escHtml(insightsVert)} form.</p></div>` : `
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:22px">
       ${tile('Observations', subs.length)}
       ${tile('Managers', new Set(subs.map(s => s.manager_id)).size)}
@@ -490,9 +570,9 @@ function renderInsights() {
       ${tile('Topics averaging under 3', allCells.filter(v => v != null && v < 3).length)}
     </div>
 
-    <div class="section-head"><div class="section-title">Overall: every manager and team by topic</div></div>
+    <div class="section-head"><div class="section-title">${escHtml(insightsVert)}: every manager and team by topic</div></div>
     <div class="table-wrap" style="margin-bottom:26px"><table>
-      <thead><tr><th style="min-width:150px">Team / manager</th>${SHORT.map(l => `<th style="text-align:center;font-size:11px;min-width:78px">${escHtml(l)}</th>`).join('')}<th style="text-align:center">Overall</th></tr></thead>
+      <thead><tr><th style="min-width:150px">Team / manager</th>${topics.map(t => `<th style="text-align:center;font-size:11px;min-width:78px">${escHtml(t.short)}</th>`).join('')}<th style="text-align:center">Overall</th></tr></thead>
       <tbody>
         ${matrixRows.map(r => `<tr>
           <td><strong>${escHtml(r.team)}</strong><div style="font-size:12px;color:var(--text-muted)">${escHtml(r.manager)}${r.subs.length > 1 ? ` · ${r.subs.length} observations` : ''}</div></td>
@@ -500,7 +580,7 @@ function renderInsights() {
           <td style="text-align:center;padding:6px"><span class="pill ${cellClass(r.overall)}" style="min-width:42px"><b>${fmt1(r.overall)}</b></span></td>
         </tr>`).join('')}
         <tr style="background:var(--surface)">
-          <td><strong>All ${insightsTeam ? escHtml(insightsTeam) : 'teams'}</strong><div style="font-size:12px;color:var(--text-muted)">Average of ${matrixRows.length} manager${matrixRows.length !== 1 ? 's' : ''}</div></td>
+          <td><strong>All ${insightsTeam ? escHtml(insightsTeam) : escHtml(insightsVert) + ' teams'}</strong><div style="font-size:12px;color:var(--text-muted)">Average of ${matrixRows.length} manager${matrixRows.length !== 1 ? 's' : ''}</div></td>
           ${allCells.map(cell).join('')}
           <td style="text-align:center;padding:6px"><span class="pill ${cellClass(overall)}" style="min-width:42px"><b>${fmt1(overall)}</b></span></td>
         </tr>
@@ -515,7 +595,7 @@ function renderInsights() {
         <td>${r.low} of ${r.count}</td>
         <td style="font-size:12.5px">${r.flags.length ? r.flags.map(f => `<div>${escHtml(f.who)} <span style="color:var(--text-muted)">(${escHtml(f.mgr)}${f.team !== 'No team' ? ', ' + escHtml(f.team) : ''})</span></div>`).join('') : '<span style="color:var(--text-muted)">—</span>'}</td>
       </tr>`).join('')}</tbody></table></div>
-    <div class="form-hint" style="margin-top:10px">Scores are averages out of 5. Red is under 2.5, yellow is 2.5–3.7, green is 3.8 and above. When a manager has submitted more than once, their row averages all their observations.</div>`;
+    <div class="form-hint" style="margin-top:10px">Scores are averages out of 5. Red is under 2.5, yellow is 2.5–3.7, green is 3.8 and above. Each vertical is rated on its own topics, so compare verticals by their overall average only. When a manager has submitted more than once, their row averages all their observations.</div>`}`;
 }
 
 function csvCell(v) {
@@ -524,11 +604,11 @@ function csvCell(v) {
   return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 function exportCsv() {
-  const head = ['Observed on', 'Manager', 'Team', 'Topic', 'Score', 'Recruiters needing focus', 'Overall comments'];
+  const head = ['Observed on', 'Vertical', 'Manager', 'Team', 'Topic', 'Score', 'Recruiters needing focus', 'Overall comments'];
   const lines = [head.map(csvCell).join(',')];
   insightSubs().forEach(s => s.ratings.forEach(r =>
-    lines.push([s.observed_on, s.manager_name, s.team, r.topic, r.score, r.focus, s.overall_notes].map(csvCell).join(','))));
-  saveFile(`TNI_submissions_${todayStr()}.csv`, '﻿' + lines.join('\r\n'), 'text/csv');
+    lines.push([s.observed_on, verticalOf(s), s.manager_name, s.team, r.topic, r.score, r.focus, s.overall_notes].map(csvCell).join(','))));
+  saveFile(`TNI_${insightsVert.replace(/[^a-z0-9]+/gi, '_')}_${todayStr()}.csv`, '\ufeff' + lines.join('\r\n'), 'text/csv');
 }
 </script>
 </body>
