@@ -46,3 +46,7 @@ create policy "mva_delete_admin"
   on public.micro_video_assignments for delete
   to authenticated
   using (exists (select 1 from public.users where id = auth.uid() and role in ('admin','hr')));
+
+-- "I've finished watching": for Google Drive and other links, where watch time can't be measured.
+-- Stored on the learner's own view row, which they are already allowed to update.
+alter table public.micro_video_views add column if not exists finished_at timestamptz;

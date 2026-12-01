@@ -453,6 +453,10 @@ const MicroVideos = {
       .update({ watched_seconds: Math.max(0, Math.round(seconds)), updated_at: new Date().toISOString() }).eq('id', id);
     if (error) throw error;
   },
+  async finishView(id) {   // the learner pressed "I've finished watching"
+    const { error } = await sb().from('micro_video_views').update({ finished_at: new Date().toISOString() }).eq('id', id);
+    if (error) throw error;
+  },
   async getViews() {   // admin/hr: everyone's views (RLS limits others to their own)
     const { data, error } = await sb().from('micro_video_views').select('*');
     if (error) throw error;

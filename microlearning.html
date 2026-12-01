@@ -37,6 +37,9 @@
     .as-row small { color: var(--text-muted); }
     .as-row .tag { margin-left: auto; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
     .as-filters { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+    .finish-bar { display: none; margin-top: 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; }
+    .finish-bar.show { display: flex; }
+    .finish-bar.done { background: var(--success-bg); border-color: var(--success-mid); color: var(--success); font-weight: 600; }
     .rp-bar { height: 6px; background: var(--surface-2); border-radius: 999px; overflow: hidden; min-width: 70px; }
     .rp-bar i { display: block; height: 100%; background: var(--success); }
     @media (max-width: 600px) { .mv-grid { grid-template-columns: 1fr; } .as-filters { grid-template-columns: 1fr; } }
@@ -88,6 +91,10 @@
     </div>
     <div class="modal-body">
       <div id="watch-player"></div>
+      <div class="finish-bar" id="watch-finish">
+        <span id="finish-msg"></span>
+        <button class="btn btn-primary btn-sm" id="finish-btn" onclick="finishWatching()" disabled>I've finished watching</button>
+      </div>
       <div id="watch-desc" style="margin-top:14px;font-size:13.5px;line-height:1.6;white-space:pre-wrap"></div>
     </div>
   </div>
@@ -244,12 +251,15 @@ function playerFor(v) {
 //   opened      the learner has opened the video at least once
 //   tracked     true for uploaded files, YouTube and Vimeo, where watch time is measured.
 //               false for Google Drive and other links, where we only know it was opened.
-function completionStatus({ watchedSec, durationMin, opened, tracked }) {
+//   finished    the learner pressed "I've finished watching" (offered for untracked videos)
+function completionStatus({ watchedSec, durationMin, opened, tracked, finished }) {
+  if (finished) return 'completed';   // the learner pressed "I've finished watching" (Drive and link videos)
   if (!opened) return 'not_started';
   // TODO(human): set your completion rule. This starting rule counts a video as completed once the
-  // learner has played 90% of its length, and counts an opened Drive/link video (no watch time) as completed.
+  // learner has played 90% of its length. Drive and link videos have no watch time, so they stay
+  // In progress until the learner presses "I've finished watching".
   if (tracked && durationMin) return watchedSec >= durationMin * 60 * 0.9 ? 'completed' : 'in_progress';
-  return tracked ? 'in_progress' : 'completed';
+  return 'in_progress';
 }
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -260,11 +270,12 @@ function progressFor(a) {
   const mine = views.filter(r => r.video_id === a.video_id && r.user_id === a.user_id);
   const watchedSec = mine.reduce((n, r) => n + (r.watched_seconds || 0), 0);
   const tracked = ['youtube', 'vimeo', 'video'].includes(playerFor(v).kind);
-  const status = completionStatus({ watchedSec, durationMin: v.duration_minutes, opened: mine.length > 0, tracked });
+  const finished = mine.some(r => r.finished_at);
+  const status = completionStatus({ watchedSec, durationMin: v.duration_minutes, opened: mine.length > 0, tracked, finished });
   const overdue = status !== 'completed' && !!a.due_date && a.due_date < today();
   const pct = tracked && v.duration_minutes ? Math.min(100, Math.round(watchedSec / (v.duration_minutes * 60) * 100)) : null;
   const last = mine.reduce((t, r) => { const x = r.updated_at || r.started_at; return !t || x > t ? x : t; }, null);
-  return { a, v, watchedSec, opened: mine.length > 0, tracked, status, overdue, pct, last };
+  return { a, v, watchedSec, opened: mine.length > 0, tracked, finished, status, overdue, pct, last };
 }
 const STATUS_LABEL = { not_started: 'Not started', in_progress: 'In progress', completed: 'Completed' };
 const STATUS_CLASS = { not_started: 'st-not', in_progress: 'st-in', completed: 'st-done' };
@@ -460,12 +471,12 @@ function renderReport() {
         <td style="white-space:nowrap">${dayLabel(r.a.assigned_at)}</td>
         <td style="white-space:nowrap" class="${r.overdue ? 'mv-due late' : ''}">${dayLabel(r.a.due_date)}</td>
         <td>${statusPill(r)}</td>
-        <td style="min-width:100px">${r.pct != null ? `<div class="rp-bar" title="${r.pct}%"><i style="width:${r.pct}%"></i></div><div style="font-size:11px;color:var(--text-muted);margin-top:3px">${r.pct}%</div>` : `<span style="font-size:12px;color:var(--text-muted)">${r.opened ? 'Opened' : '—'}</span>`}</td>
+        <td style="min-width:100px">${r.pct != null ? `<div class="rp-bar" title="${r.pct}%"><i style="width:${r.pct}%"></i></div><div style="font-size:11px;color:var(--text-muted);margin-top:3px">${r.finished && r.pct < 100 ? 'Marked finished' : r.pct + '%'}</div>` : `<span style="font-size:12px;color:var(--text-muted)">${r.finished ? 'Marked finished' : r.opened ? 'Opened' : '—'}</span>`}</td>
         <td style="white-space:nowrap">${r.tracked ? fmtSecs(r.watchedSec) : '—'}</td>
         <td style="white-space:nowrap">${r.last ? fmtDateTime(r.last) : '—'}</td>
         <td><button class="btn btn-ghost btn-sm" onclick="removeAssignment('${r.a.id}')">Remove</button></td>
       </tr>`).join('')}</tbody></table></div>
-      <div class="form-hint" style="margin-top:10px">Watch time is measured for uploaded files, YouTube and Vimeo. For Google Drive and other links we can only tell that the video was opened. A video counts as completed by the rule set in <code>completionStatus</code>.</div>`
+      <div class="form-hint" style="margin-top:10px">Watch time is measured for uploaded files, YouTube and Vimeo. For Google Drive and other links we can only tell that the video was opened, so those count as completed when the learner presses “I've finished watching”. Otherwise a video counts as completed by the rule set in <code>completionStatus</code>.</div>`
       : `<div class="empty-state"><strong>No assignments match these filters</strong><p>Change a filter to see more.</p></div>`}`;
 }
 
@@ -524,6 +535,7 @@ function makeTracker(videoId) {
     play() { if (!playing) { playing = true; last = Date.now(); } ensure(); if (!timer) timer = setInterval(tick, 1000); },
     pause() { tick(); playing = false; flush(); },
     flush,
+    async finish() { await ensure(); await creating; if (!viewId) throw new Error('Could not record your view.'); await MicroVideos.finishView(viewId); },
     async stop() { this.pause(); clearInterval(timer); timer = null; await creating; await flush(); },
   };
 }
@@ -563,6 +575,7 @@ async function openWatch(id) {
   const box = document.getElementById('watch-player');
   const iframeHtml = src => `<div class="mv-frame"><iframe id="mv-iframe" src="${escHtml(src)}" title="${escHtml(v.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
   tracker = makeTracker(v.id);
+  startFinishGate(v, p.kind);
 
   if (p.kind === 'youtube') {
     box.innerHTML = `<div class="mv-frame"><div id="yt-holder"></div></div>`;
@@ -608,12 +621,59 @@ async function openWatch(id) {
   openModal('watch-modal');
 }
 
+// "I've finished watching": offered for Google Drive and other links, where watch time can't be measured.
+// The button unlocks once the video has been open for FINISH_UNLOCK of its length (all at once if no length is set).
+const FINISH_UNLOCK = 0.8;
+let gate = null;
+
+function startFinishGate(v, kind) {
+  stopFinishGate();
+  const bar = document.getElementById('watch-finish');
+  bar.className = 'finish-bar';
+  if (['youtube', 'vimeo', 'video'].includes(kind)) return;   // those are measured, no button needed
+  const already = views.some(r => r.video_id === v.id && r.user_id === currentUser.id && r.finished_at);
+  bar.classList.add('show');
+  if (already) { bar.classList.add('done'); bar.innerHTML = '<span>You marked this video as finished.</span>'; return; }
+  bar.innerHTML = '<span id="finish-msg"></span><button class="btn btn-primary btn-sm" id="finish-btn" onclick="finishWatching()" disabled>I\'ve finished watching</button>';
+  const need = v.duration_minutes ? Math.round(v.duration_minutes * 60 * FINISH_UNLOCK) : 0;
+  let open = 0;
+  const paint = () => {
+    const left = need - open, btn = document.getElementById('finish-btn'), msg = document.getElementById('finish-msg');
+    if (!btn || !msg) return;
+    btn.disabled = left > 0;
+    msg.textContent = left > 0 ? `Watch the video, then come back here. You can mark it finished in ${fmtClock(left)}.` : 'Done watching? Let us know so it counts as completed.';
+  };
+  // A link that opens in another tab keeps counting while this tab is in the background
+  gate = { timer: setInterval(() => { if (kind === 'link' || !document.hidden) open++; paint(); }, 1000) };
+  paint();
+}
+function stopFinishGate() { if (gate) { clearInterval(gate.timer); gate = null; } }
+const fmtClock = sec => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+
+async function finishWatching() {
+  const btn = document.getElementById('finish-btn');
+  if (!tracker || !btn) return;
+  btn.disabled = true;
+  try {
+    await tracker.finish();
+    stopFinishGate();
+    const bar = document.getElementById('watch-finish');
+    bar.classList.add('done'); bar.innerHTML = '<span>Marked as finished. Thank you.</span>';
+    await refreshViews();
+    toast('Marked as finished.', 'success');
+  } catch (e) {
+    btn.disabled = false;
+    toast('Could not save: ' + e.message + (/finished_at|schema cache/i.test(e.message) ? ' (Run the finished_at line from supabase-microlearning-assign.sql.)' : ''), 'error');
+  }
+}
+
 // Save the final watch time and stop the player
 async function endWatch() {
   watchToken++;
   const t = tracker; tracker = null;
   if (ytPlayer) { try { ytPlayer.destroy(); } catch (e) {} ytPlayer = null; }
   document.getElementById('watch-player').innerHTML = '';   // stops playback
+  stopFinishGate();
   if (t) { await t.stop(); refreshViews(); }
 }
 function closeWatch() { closeModal('watch-modal'); endWatch(); }
