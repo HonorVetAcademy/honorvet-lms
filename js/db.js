@@ -385,6 +385,24 @@ const Quiz = {
   },
 };
 
+// ── Training Needs Identification (manager observation form) ─────
+const TNI = {
+  async submit(row) {
+    const { data, error } = await sb().from('tni_submissions').insert({ id: 'tni-' + Date.now(), ...row }).select().single();
+    if (error) throw error;
+    return data;
+  },
+  async getAll() {   // RLS: managers get their own, admin/hr get everyone's
+    const { data, error } = await sb().from('tni_submissions').select('*').order('created_at', { ascending: false });
+    if (error) throw error;
+    return data || [];
+  },
+  async remove(id) {
+    const { error } = await sb().from('tni_submissions').delete().eq('id', id);
+    if (error) throw error;
+  },
+};
+
 // ── Microlearning videos ("Get a coffee and sit with us") ────────
 // Everyone can read; admin/hr manage. A video is a pasted link or an uploaded
 // file kept in the public "microlearning" storage bucket.

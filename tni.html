@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TNI Form — HonorVet Academy</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="icon" type="image/png" href="assets/logo-icon.png">
+  <style>
+    .tni-topic { border-top: 1px solid var(--border-2); padding-top: 16px; margin-top: 16px; }
+    .tni-topic:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+    .tni-topic-title { font-size: 14px; font-weight: 600; margin-bottom: 10px; display: flex; gap: 10px; align-items: flex-start; }
+    .tni-num { flex: none; width: 22px; height: 22px; border-radius: 50%; background: #FDDB26; color: #231F20; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
+    .tni-scale { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 10px; }
+    .tni-scale label { position: relative; }
+    .tni-scale input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; margin: 0; }
+    .tni-scale .pip { display: block; text-align: center; border: 1px solid var(--border-2); border-radius: var(--radius); padding: 8px 4px; font-size: 11.5px; font-weight: 600; color: var(--text-muted); background: var(--surface); pointer-events: none; }
+    .tni-scale input:checked + .pip { background: var(--red); border-color: var(--red); color: #fff; }
+    .tni-scale input:focus-visible + .pip { outline: 2px solid var(--red); outline-offset: 2px; }
+    .pill { display: inline-block; font-weight: 700; font-size: 12px; padding: 2px 10px; border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .pill-low { background: var(--red-light); color: var(--red); }
+    .pill-mid { background: var(--warning-bg); color: var(--warning); }
+    .pill-high { background: var(--success-bg); color: var(--success); }
+    @media (max-width: 600px) { .tni-scale .pip { font-size: 10.5px; padding: 8px 2px; } }
+  </style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="sidebar-logo">
+      <img class="logo-mark" src="assets/logo-icon.png" alt="HonorVet Technologies">
+      <div class="logo-text-wrap">
+        <div class="logo-text" id="app-name">HonorVet Academy</div>
+        <div class="logo-sub">Learning Platform</div>
+      </div>
+    </div>
+    <nav class="nav-section"><div class="nav-label">Menu</div><div id="nav-links"></div></nav>
+    <div class="sidebar-footer"><div class="user-chip" id="user-chip"></div></div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div>
+        <div class="topbar-title">Training Needs Identification</div>
+        <div class="topbar-sub">Manager observation form: rate your team by topic so L&amp;D can plan training</div>
+      </div>
+      <div class="topbar-actions" style="display:flex;align-items:center;gap:10px">
+        <div id="notif-bell-wrap"></div>
+      </div>
+    </header>
+
+    <div class="page">
+      <div class="tabs">
+        <button class="tab-btn active" id="tab-form" onclick="setTab('form')">New observation</button>
+        <button class="tab-btn" id="tab-subs" onclick="setTab('subs')">Submissions</button>
+        <button class="tab-btn" id="tab-insights" style="display:none" onclick="setTab('insights')">Team insights</button>
+      </div>
+
+      <!-- ── Form ── -->
+      <div id="panel-form" style="max-width:780px">
+        <div id="form-area"></div>
+      </div>
+
+      <!-- ── Submissions ── -->
+      <div id="panel-subs" style="display:none">
+        <div id="subs-area"><div class="spinner"></div></div>
+      </div>
+
+      <!-- ── Insights (admin / hr) ── -->
+      <div id="panel-insights" style="display:none">
+        <div id="insights-area"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Submission detail modal -->
+<div class="modal-overlay" id="detail-modal">
+  <div class="modal" style="max-width:680px">
+    <div class="modal-header">
+      <span class="modal-title" id="detail-title">Submission</span>
+      <button class="modal-close" onclick="closeModal('detail-modal')" aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-body" id="detail-body" style="max-height:72vh;overflow-y:auto"></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/db.js"></script>
+<script src="js/app.js"></script>
+<script>
+document.getElementById('app-name').textContent = APP_CONFIG.appName;
+
+const TOPICS = [
+  'Candidate sourcing (Boolean search, job boards, referrals)',
+  'ATS tool usage',
+  'Interview scheduling and coordination',
+  'Offer negotiation and closing',
+  'Rapport Building',
+  'Healthcare credentialing and licensure, including Compact vs. non-compact state licensure (NLC)',
+  'Pay package structure (bill rate, pay rate, stipends)',
+  'Per diem and tax home basics',
+  'Communication and objection handling',
+  'Negotiation skills',
+];
+const SCALE = ['1 · Major gap', '2 · Needs work', '3 · Meets bar', '4 · Strong', '5 · Excellent'];
+
+let currentUser = null, isAdmin = false, submissions = [], tab = 'form', busy = false, lastText = '';
+
+(async () => {
+  currentUser = await requireAuth();
+  if (!currentUser) return;
+  isAdmin = ['admin', 'hr'].includes(currentUser.role);
+  if (!isAdmin && currentUser.role !== 'manager') { window.location.href = 'dashboard.html'; return; }
+  renderNav('tni', currentUser);
+  renderNotifBell(currentUser.id, 'notif-bell-wrap');
+  renderUserChip(currentUser);
+  if (isAdmin) document.getElementById('tab-insights').style.display = '';
+  document.getElementById('tab-subs').textContent = isAdmin ? 'Submissions' : 'My submissions';
+  renderForm();
+  try {
+    submissions = await TNI.getAll();
+  } catch (e) {
+    const msg = `<div class="alert alert-error">Couldn't load submissions: ${escHtml(e.message)}. If this is the first time, run <code>supabase-tni.sql</code> in the Supabase SQL Editor.</div>`;
+    document.getElementById('subs-area').innerHTML = msg;
+    document.getElementById('insights-area').innerHTML = msg;
+    return;
+  }
+  renderSubs(); renderInsights();
+})();
+
+function setTab(t) {
+  tab = t;
+  ['form', 'subs', 'insights'].forEach(k => {
+    document.getElementById('tab-' + k).classList.toggle('active', k === t);
+    document.getElementById('panel-' + k).style.display = k === t ? '' : 'none';
+  });
+}
+
+const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const dayStr = s => { if (!s) return '—'; const [y, m, d] = String(s).slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
+const pillClass = score => score <= 2.4 ? 'pill-low' : score >= 3.8 ? 'pill-high' : 'pill-mid';
+const fmt1 = n => (Math.round(n * 10) / 10).toFixed(1);
+
+// ── Form ────────────────────────────────────────────────────────
+function renderForm() {
+  document.getElementById('form-area').innerHTML = `
+    <div class="card card-body" style="margin-bottom:16px">
+      <div class="card-title" style="margin-bottom:14px">Manager details</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
+        <div class="form-group" style="margin-bottom:0">
+          <label class="form-label" for="f-manager">Manager name</label>
+          <input class="form-input" id="f-manager" value="${escHtml(currentUser.name || '')}" placeholder="Full name">
+        </div>
+        <div class="form-group" style="margin-bottom:0">
+          <label class="form-label" for="f-team">Team / vertical</label>
+          <input class="form-input" id="f-team" value="${escHtml(currentUser.department || '')}" placeholder="e.g. Travel Nursing, IT Staffing">
+        </div>
+        <div class="form-group" style="margin-bottom:0">
+          <label class="form-label" for="f-date">Observation date</label>
+          <input class="form-input" id="f-date" type="date" value="${todayStr()}">
+        </div>
+      </div>
+    </div>
+
+    <div class="card card-body" style="margin-bottom:16px">
+      <div class="card-title" style="margin-bottom:4px">Team topic ratings</div>
+      <div class="form-hint" style="margin:0 0 16px">Rate your team's overall proficiency in each topic from direct observation. 1 = needs significant improvement, 5 = excellent. If specific recruiters need focus on a topic, name them in the box below it.</div>
+      ${TOPICS.map((t, i) => `
+        <div class="tni-topic">
+          <div class="tni-topic-title"><span class="tni-num">${i + 1}</span><span>${escHtml(t)}</span></div>
+          <div class="tni-scale" role="radiogroup" aria-label="Rating for ${escHtml(t)}">
+            ${SCALE.map((l, si) => `<label><input type="radio" name="rate-${i}" value="${si + 1}"><span class="pip">${l}</span></label>`).join('')}
+          </div>
+          <label class="form-label" for="focus-${i}" style="font-weight:400;color:var(--text-muted)">Recruiters needing focus on this topic (optional)</label>
+          <textarea class="form-textarea" id="focus-${i}" rows="1" style="min-height:40px" placeholder="e.g. Priya, Rohan"></textarea>
+        </div>`).join('')}
+    </div>
+
+    <div class="card card-body" style="margin-bottom:16px">
+      <div class="card-title" style="margin-bottom:10px">Overall comments</div>
+      <label class="form-label" for="f-overall">Any additional context for the training team</label>
+      <textarea class="form-textarea" id="f-overall" placeholder="Optional"></textarea>
+    </div>
+
+    <div id="form-error" class="alert alert-error" style="display:none;margin-bottom:12px"></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <button class="btn btn-primary" id="submit-btn" onclick="submitForm()">Submit observation</button>
+      <button class="btn btn-secondary" onclick="if (confirm('Clear everything you have entered?')) renderForm()">Reset form</button>
+    </div>`;
+}
+
+function formError(msg) {
+  const el = document.getElementById('form-error');
+  if (!el) return;
+  el.textContent = msg; el.style.display = msg ? '' : 'none';
+  if (msg) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+async function submitForm() {
+  if (busy) return;
+  const manager = document.getElementById('f-manager').value.trim();
+  if (!manager) return formError('Enter your name first.');
+  const ratings = [];
+  for (let i = 0; i < TOPICS.length; i++) {
+    const c = document.querySelector(`input[name="rate-${i}"]:checked`);
+    if (!c) return formError(`Please rate every topic before submitting. Topic ${i + 1} (${TOPICS[i].split(' (')[0]}) is missing.`);
+    ratings.push({ topic: TOPICS[i], score: parseInt(c.value), focus: document.getElementById('focus-' + i).value.trim() });
+  }
+  formError('');
+  const average = Math.round(ratings.reduce((n, r) => n + r.score, 0) / ratings.length * 10) / 10;
+  const row = {
+    manager_id: currentUser.id, manager_name: manager,
+    team: document.getElementById('f-team').value.trim() || null,
+    observed_on: document.getElementById('f-date').value || todayStr(),
+    ratings, average,
+    overall_notes: document.getElementById('f-overall').value.trim() || null,
+  };
+  const btn = document.getElementById('submit-btn');
+  busy = true; btn.disabled = true; btn.textContent = 'Submitting…';
+  try {
+    const saved = await TNI.submit(row);
+    submissions = [saved, ...submissions];
+    renderSubs(); renderInsights();
+    renderThanks(saved);
+  } catch (e) {
+    formError('Could not submit: ' + e.message + (/relation|schema cache/i.test(e.message) ? ' (Run supabase-tni.sql in the Supabase SQL Editor first.)' : ''));
+    btn.disabled = false; btn.textContent = 'Submit observation';
+  } finally { busy = false; }
+}
+
+function summaryText(s) {
+  const L = ['TRAINING NEEDS IDENTIFICATION: MANAGER OBSERVATION FORM', 'HonorVet Technologies', '',
+    'Manager: ' + s.manager_name];
+  if (s.team) L.push('Team/Vertical: ' + s.team);
+  L.push('Observation date: ' + s.observed_on, 'Average score: ' + fmt1(s.average) + ' / 5', '', 'TOPIC RATINGS');
+  s.ratings.forEach((r, i) => L.push(`${i + 1}. ${r.topic}: ${r.score}/5` + (r.focus ? ' | Focus: ' + r.focus : '')));
+  if (s.overall_notes) L.push('', 'OVERALL COMMENTS', s.overall_notes);
+  return L.join('\n');
+}
+
+function ratingsTable(s) {
+  return `<div class="table-wrap"><table><thead><tr><th>Topic</th><th>Score</th></tr></thead><tbody>${s.ratings.map((r, i) => `
+    <tr><td>${i + 1}. ${escHtml(r.topic)}${r.focus ? `<div style="font-size:12px;color:var(--text-muted);margin-top:3px">Focus: ${escHtml(r.focus)}</div>` : ''}</td>
+    <td style="white-space:nowrap"><span class="pill ${pillClass(r.score)}">${r.score}/5</span></td></tr>`).join('')}</tbody></table></div>`;
+}
+
+function renderThanks(s) {
+  lastText = summaryText(s);
+  document.getElementById('form-area').innerHTML = `
+    <div class="alert alert-success" style="margin-bottom:16px">Submitted. Thank you, the L&amp;D team can now see your observation.</div>
+    <div class="card card-body" style="margin-bottom:16px">
+      <div class="card-title" style="margin-bottom:4px">${escHtml(s.manager_name)}${s.team ? ' · ' + escHtml(s.team) : ''}</div>
+      <div class="card-text" style="margin-bottom:14px">Observed ${dayStr(s.observed_on)} · average <b>${fmt1(s.average)} / 5</b></div>
+      ${ratingsTable(s)}
+      ${s.overall_notes ? `<div style="margin-top:14px;font-size:13px;white-space:pre-wrap"><b>Overall comments:</b> ${escHtml(s.overall_notes)}</div>` : ''}
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <button class="btn btn-secondary" onclick="downloadText('${s.id}')">Download as text file</button>
+      <button class="btn btn-secondary" onclick="copyText('${s.id}')">Copy to clipboard</button>
+      <button class="btn btn-secondary" onclick="window.print()">Print</button>
+      <button class="btn btn-primary" onclick="renderForm()">Submit another observation</button>
+    </div>`;
+  window.scrollTo({ top: 0 });
+}
+
+function downloadText(id) {
+  const s = submissions.find(x => x.id === id); if (!s) return;
+  const name = (s.manager_name || 'manager').replace(/[^a-z0-9]+/gi, '_');
+  saveFile(`TNI_team_${name}_${s.observed_on}.txt`, summaryText(s), 'text/plain');
+}
+async function copyText(id) {
+  const s = submissions.find(x => x.id === id); if (!s) return;
+  try { await navigator.clipboard.writeText(summaryText(s)); toast('Copied to clipboard.', 'success'); }
+  catch (e) { toast('Could not copy. Use the download button instead.', 'error'); }
+}
+function saveFile(filename, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement('a'); a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+}
+
+// ── Submissions ─────────────────────────────────────────────────
+function renderSubs() {
+  const area = document.getElementById('subs-area');
+  if (!submissions.length) {
+    area.innerHTML = `<div class="empty-state"><strong>No submissions yet</strong><p>${isAdmin ? 'Observations from managers will show up here.' : 'Your submitted observations will show up here.'}</p></div>`;
+    return;
+  }
+  area.innerHTML = `<div class="table-wrap"><table>
+    <thead><tr><th>Observed</th>${isAdmin ? '<th>Manager</th>' : ''}<th>Team</th><th>Average</th><th>Lowest topic</th><th></th></tr></thead>
+    <tbody>${submissions.map(s => {
+      const low = s.ratings.reduce((a, b) => b.score < a.score ? b : a, s.ratings[0]);
+      return `<tr>
+        <td style="white-space:nowrap">${dayStr(s.observed_on)}</td>
+        ${isAdmin ? `<td><strong>${escHtml(s.manager_name)}</strong></td>` : ''}
+        <td>${escHtml(s.team || '—')}</td>
+        <td><span class="pill ${pillClass(s.average)}">${fmt1(s.average)}</span></td>
+        <td style="font-size:12.5px">${escHtml(low.topic.split(' (')[0])} <span style="color:var(--text-muted)">(${low.score}/5)</span></td>
+        <td style="white-space:nowrap">
+          <button class="btn btn-ghost btn-sm" onclick="openDetail('${s.id}')">View</button>
+          ${isAdmin ? `<button class="btn btn-ghost btn-sm" onclick="deleteSub('${s.id}')">Delete</button>` : ''}
+        </td></tr>`;
+    }).join('')}</tbody></table></div>`;
+}
+
+function openDetail(id) {
+  const s = submissions.find(x => x.id === id); if (!s) return;
+  document.getElementById('detail-title').textContent = `${s.manager_name}${s.team ? ' · ' + s.team : ''}`;
+  document.getElementById('detail-body').innerHTML = `
+    <div class="card-text" style="margin-bottom:14px">Observed ${dayStr(s.observed_on)} · average <b>${fmt1(s.average)} / 5</b> · submitted ${fmtDateTime(s.created_at)}</div>
+    ${ratingsTable(s)}
+    ${s.overall_notes ? `<div style="margin-top:14px;font-size:13px;white-space:pre-wrap"><b>Overall comments:</b> ${escHtml(s.overall_notes)}</div>` : ''}
+    <div style="display:flex;gap:10px;margin-top:16px">
+      <button class="btn btn-secondary btn-sm" onclick="downloadText('${s.id}')">Download as text file</button>
+      <button class="btn btn-secondary btn-sm" onclick="copyText('${s.id}')">Copy</button>
+    </div>`;
+  openModal('detail-modal');
+}
+
+async function deleteSub(id) {
+  const s = submissions.find(x => x.id === id);
+  if (!s || !confirm(`Delete ${s.manager_name}'s observation from ${dayStr(s.observed_on)}? This cannot be undone.`)) return;
+  try {
+    await TNI.remove(id);
+    submissions = submissions.filter(x => x.id !== id);
+    renderSubs(); renderInsights();
+    toast('Submission deleted.', 'success');
+  } catch (e) { toast('Could not delete: ' + e.message, 'error'); }
+}
+
+// ── Team insights (admin / hr) ──────────────────────────────────
+function renderInsights() {
+  const area = document.getElementById('insights-area');
+  if (!isAdmin) return;
+  if (!submissions.length) {
+    area.innerHTML = `<div class="empty-state"><strong>No data yet</strong><p>Once managers submit observations, topic averages and flagged recruiters appear here.</p></div>`;
+    return;
+  }
+  const managers = new Set(submissions.map(s => s.manager_id)).size;
+  const overall = submissions.reduce((n, s) => n + Number(s.average), 0) / submissions.length;
+  const rows = TOPICS.map((topic, i) => {
+    const rs = submissions.map(s => ({ s, r: s.ratings.find(x => x.topic === topic) || s.ratings[i] })).filter(x => x.r);
+    const avg = rs.reduce((n, x) => n + x.r.score, 0) / (rs.length || 1);
+    const low = rs.filter(x => x.r.score <= 2).length;
+    const flags = rs.filter(x => x.r.focus).map(x => ({ who: x.r.focus, mgr: x.s.manager_name }));
+    return { topic, avg, count: rs.length, low, flags };
+  }).sort((a, b) => a.avg - b.avg);
+  const tile = (label, value) => `<div class="card card-body" style="text-align:center;padding:16px 10px">
+    <div style="font-size:26px;font-weight:800;font-variant-numeric:tabular-nums">${value}</div>
+    <div style="font-size:12px;color:var(--text-muted)">${label}</div></div>`;
+  area.innerHTML = `
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:18px">
+      ${tile('Observations', submissions.length)}${tile('Managers', managers)}${tile('Average score', fmt1(overall) + ' / 5')}
+      ${tile('Topics averaging under 3', rows.filter(r => r.avg < 3).length)}
+    </div>
+    <div class="section-head">
+      <div class="section-title">Topics, weakest first</div>
+      <button class="btn btn-secondary btn-sm" onclick="exportCsv()">Export CSV</button>
+    </div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Topic</th><th>Average</th><th>Rated 1–2</th><th>Recruiters flagged by managers</th></tr></thead>
+      <tbody>${rows.map(r => `<tr>
+        <td style="max-width:300px">${escHtml(r.topic)}</td>
+        <td style="white-space:nowrap"><span class="pill ${pillClass(r.avg)}">${fmt1(r.avg)}</span></td>
+        <td>${r.low} of ${r.count}</td>
+        <td style="font-size:12.5px">${r.flags.length ? r.flags.map(f => `<div>${escHtml(f.who)} <span style="color:var(--text-muted)">(${escHtml(f.mgr)})</span></div>`).join('') : '<span style="color:var(--text-muted)">—</span>'}</td>
+      </tr>`).join('')}</tbody></table></div>`;
+}
+
+function csvCell(v) {
+  let s = v == null ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;          // keep spreadsheets from running text as a formula
+  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function exportCsv() {
+  const head = ['Observed on', 'Manager', 'Team', 'Topic', 'Score', 'Recruiters needing focus', 'Overall comments'];
+  const lines = [head.map(csvCell).join(',')];
+  submissions.forEach(s => s.ratings.forEach(r =>
+    lines.push([s.observed_on, s.manager_name, s.team, r.topic, r.score, r.focus, s.overall_notes].map(csvCell).join(','))));
+  saveFile(`TNI_submissions_${todayStr()}.csv`, '﻿' + lines.join('\r\n'), 'text/csv');
+}
+</script>
+</body>
+</html>
