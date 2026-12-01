@@ -458,6 +458,31 @@ const MicroVideos = {
     if (error) throw error;
     return data || [];
   },
+  // ── Assignments ──
+  async getAssignments() {   // admin/hr: everyone's (RLS limits others to their own)
+    const { data, error } = await sb().from('micro_video_assignments').select('*');
+    if (error) throw error;
+    return data || [];
+  },
+  // Assigns every video to every user. Pairs that already exist are left untouched.
+  async assign(videoIds, userIds, dueDate, assignedBy) {
+    const stamp = Date.now();
+    const rows = [];
+    videoIds.forEach((vid, vi) => userIds.forEach((uid, ui) => rows.push({
+      id: `mva-${stamp}-${vi}-${ui}`, video_id: vid, user_id: uid, assigned_by: assignedBy, due_date: dueDate || null,
+    })));
+    const { error } = await sb().from('micro_video_assignments').upsert(rows, { onConflict: 'video_id,user_id', ignoreDuplicates: true });
+    if (error) throw error;
+  },
+  async setDueDate(id, dueDate) {
+    const { error } = await sb().from('micro_video_assignments').update({ due_date: dueDate || null }).eq('id', id);
+    if (error) throw error;
+  },
+  async unassign(id) {
+    const { data, error } = await sb().from('micro_video_assignments').delete().eq('id', id).select();
+    if (error) throw error;
+    if (!data || !data.length) throw new Error('Nothing was removed. Run supabase-microlearning-assign.sql first.');
+  },
 };
 
 // ── Live Quiz (one-on-one trainer-led sessions, admin/hr only) ──

@@ -22,7 +22,24 @@
     .src-toggle { display: flex; gap: 8px; margin-bottom: 12px; }
     .src-toggle label { flex: 1; border: 1px solid var(--border-2); border-radius: var(--radius); padding: 9px 12px; font-size: 13px; cursor: pointer; display: flex; gap: 8px; align-items: center; }
     .src-toggle input:checked + span { font-weight: 700; }
-    @media (max-width: 600px) { .mv-grid { grid-template-columns: 1fr; } }
+    .st { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 2px 10px; border-radius: 999px; white-space: nowrap; }
+    .st-not  { background: var(--surface-2); color: var(--ink-2); }
+    .st-in   { background: var(--warning-bg); color: var(--warning); }
+    .st-done { background: var(--success-bg); color: var(--success); }
+    .st-over { background: var(--red-light); color: var(--red); }
+    .mv-assign { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 2px; }
+    .mv-due { font-size: 12px; color: var(--text-muted); }
+    .mv-due.late { color: var(--red); font-weight: 600; }
+    .as-list { border: 1px solid var(--border); border-radius: var(--radius); max-height: 190px; overflow-y: auto; background: var(--white); }
+    .as-row { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border-2); font-size: 13px; cursor: pointer; }
+    .as-row:last-child { border-bottom: 0; }
+    .as-row:hover { background: var(--surface); }
+    .as-row small { color: var(--text-muted); }
+    .as-row .tag { margin-left: auto; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+    .as-filters { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+    .rp-bar { height: 6px; background: var(--surface-2); border-radius: 999px; overflow: hidden; min-width: 70px; }
+    .rp-bar i { display: block; height: 100%; background: var(--success); }
+    @media (max-width: 600px) { .mv-grid { grid-template-columns: 1fr; } .as-filters { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -52,6 +69,11 @@
     </header>
 
     <div class="page">
+      <div class="tabs" id="mv-tabs">
+        <button class="tab-btn active" id="mvtab-all" onclick="setView('all')">All videos</button>
+        <button class="tab-btn" id="mvtab-mine" onclick="setView('mine')">Assigned to me</button>
+        <button class="tab-btn" id="mvtab-report" style="display:none" onclick="setView('report')">Assignments report</button>
+      </div>
       <div id="mv-area"><div class="spinner"></div></div>
     </div>
   </div>
@@ -79,6 +101,45 @@
       <button class="modal-close" onclick="closeModal('insights-modal')" aria-label="Close">&times;</button>
     </div>
     <div class="modal-body" id="insights-body" style="max-height:72vh;overflow-y:auto"></div>
+  </div>
+</div>
+
+<!-- Assign modal (admin / hr) -->
+<div class="modal-overlay" id="assign-modal">
+  <div class="modal" style="max-width:680px">
+    <div class="modal-header">
+      <span class="modal-title">Assign videos</span>
+      <button class="modal-close" onclick="closeModal('assign-modal')" aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-body" style="max-height:74vh;overflow-y:auto">
+      <div class="form-group">
+        <label class="form-label">Videos to assign</label>
+        <div class="as-list" id="as-videos"></div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="as-due">Due date <span style="font-weight:400;color:var(--text-muted)">(optional)</span></label>
+        <input class="form-input" id="as-due" type="date" style="max-width:200px">
+      </div>
+      <label class="form-label">Learners</label>
+      <div class="as-filters">
+        <input class="form-input" id="as-q" placeholder="Search name or email" oninput="renderAssignUsers()" aria-label="Search learners">
+        <select class="mini-select" id="as-dept" onchange="renderAssignUsers()" aria-label="Department"></select>
+        <select class="mini-select" id="as-role" onchange="renderAssignUsers()" aria-label="Role"></select>
+      </div>
+      <div class="as-list" id="as-users" style="max-height:240px"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;gap:10px;flex-wrap:wrap">
+        <div class="form-hint" id="as-count" style="margin:0"></div>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-ghost btn-sm" type="button" onclick="assignSelectShown(true)">Select all shown</button>
+          <button class="btn btn-ghost btn-sm" type="button" onclick="assignSelectShown(false)">Clear</button>
+        </div>
+      </div>
+      <div id="as-error" class="alert alert-error" style="display:none;margin-top:12px"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('assign-modal')">Cancel</button>
+      <button class="btn btn-primary" id="as-btn" onclick="submitAssign()">Assign</button>
+    </div>
   </div>
 </div>
 
@@ -132,7 +193,8 @@
 document.getElementById('app-name').textContent = APP_CONFIG.appName;
 
 let currentUser = null, videos = [], isAdmin = false, editing = null, busy = false;
-let views = [], userById = {};   // views + names: admin / hr only
+let views = [], userById = {};   // views: your own, or everyone's for admin / hr. Names: admin / hr only
+let assignments = [], view = 'all';
 
 (async () => {
   currentUser = await requireAuth();
@@ -141,7 +203,7 @@ let views = [], userById = {};   // views + names: admin / hr only
   renderNav('microlearning', currentUser);
   renderNotifBell(currentUser.id, 'notif-bell-wrap');
   renderUserChip(currentUser);
-  if (isAdmin) document.getElementById('add-btn').style.display = '';
+  if (isAdmin) { document.getElementById('add-btn').style.display = ''; document.getElementById('mvtab-report').style.display = ''; }
   try {
     videos = await MicroVideos.getAll();
   } catch (e) {
@@ -149,11 +211,11 @@ let views = [], userById = {};   // views + names: admin / hr only
       `<div class="alert alert-error">Couldn't load videos: ${escHtml(e.message)}. If this is the first time, run <code>supabase-microlearning.sql</code> in the Supabase SQL Editor.</div>`;
     return;
   }
+  // Each of these needs its own SQL file; a missing one must not stop the library from loading.
+  try { views = await MicroVideos.getViews(); } catch (e) {}
+  try { assignments = await MicroVideos.getAssignments(); } catch (e) {}
   if (isAdmin) {
-    try {
-      const [vw, us] = await Promise.all([MicroVideos.getViews(), Users.getAll()]);
-      views = vw; us.forEach(u => { userById[u.id] = u; });
-    } catch (e) { /* insights SQL not run yet: library still works */ }
+    try { (await Users.getAll()).forEach(u => { userById[u.id] = u; }); } catch (e) {}
   }
   render();
   const want = new URLSearchParams(location.search).get('v');
@@ -175,17 +237,68 @@ function playerFor(v) {
   return { kind: 'link', src: u };
 }
 
+// ── Assignment status ───────────────────────────────────────────
+// Decides whether an assignment counts as not started, in progress or completed.
+//   watchedSec  seconds this learner has actually played the video (all sessions added up)
+//   durationMin the length entered when the video was added (may be empty)
+//   opened      the learner has opened the video at least once
+//   tracked     true for uploaded files, YouTube and Vimeo, where watch time is measured.
+//               false for Google Drive and other links, where we only know it was opened.
+function completionStatus({ watchedSec, durationMin, opened, tracked }) {
+  if (!opened) return 'not_started';
+  // TODO(human): set your completion rule. This starting rule counts a video as completed once the
+  // learner has played 90% of its length, and counts an opened Drive/link video (no watch time) as completed.
+  if (tracked && durationMin) return watchedSec >= durationMin * 60 * 0.9 ? 'completed' : 'in_progress';
+  return tracked ? 'in_progress' : 'completed';
+}
+
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const dayLabel = s => { if (!s) return '—'; const [y, m, d] = String(s).slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
+
+function progressFor(a) {
+  const v = videos.find(x => x.id === a.video_id) || {};
+  const mine = views.filter(r => r.video_id === a.video_id && r.user_id === a.user_id);
+  const watchedSec = mine.reduce((n, r) => n + (r.watched_seconds || 0), 0);
+  const tracked = ['youtube', 'vimeo', 'video'].includes(playerFor(v).kind);
+  const status = completionStatus({ watchedSec, durationMin: v.duration_minutes, opened: mine.length > 0, tracked });
+  const overdue = status !== 'completed' && !!a.due_date && a.due_date < today();
+  const pct = tracked && v.duration_minutes ? Math.min(100, Math.round(watchedSec / (v.duration_minutes * 60) * 100)) : null;
+  const last = mine.reduce((t, r) => { const x = r.updated_at || r.started_at; return !t || x > t ? x : t; }, null);
+  return { a, v, watchedSec, opened: mine.length > 0, tracked, status, overdue, pct, last };
+}
+const STATUS_LABEL = { not_started: 'Not started', in_progress: 'In progress', completed: 'Completed' };
+const STATUS_CLASS = { not_started: 'st-not', in_progress: 'st-in', completed: 'st-done' };
+const statusPill = pr => pr.overdue ? '<span class="st st-over">Overdue</span>' : `<span class="st ${STATUS_CLASS[pr.status]}">${STATUS_LABEL[pr.status]}</span>`;
+const myAssignment = videoId => assignments.find(a => a.video_id === videoId && a.user_id === currentUser.id);
+
+async function refreshViews() {
+  try { views = await MicroVideos.getViews(); render(); } catch (e) {}
+}
+
 // ── Library ─────────────────────────────────────────────────────
+function setView(v) {
+  view = v;
+  ['all', 'mine', 'report'].forEach(k => document.getElementById('mvtab-' + k).classList.toggle('active', k === v));
+  render();
+}
+
 function render() {
+  const mineCount = assignments.filter(a => a.user_id === currentUser.id).length;
+  document.getElementById('mvtab-mine').textContent = mineCount ? `Assigned to me (${mineCount})` : 'Assigned to me';
+  if (view === 'report' && isAdmin) return renderReport();
   const area = document.getElementById('mv-area');
-  if (!videos.length) {
-    area.innerHTML = `<div class="empty-state"><strong>No videos yet</strong>
-      <p>${isAdmin ? 'Click “+ Add video” to share your first microlearning session.' : 'New short videos will show up here soon. Check back after your next coffee.'}</p></div>`;
+  const list = view === 'mine' ? videos.filter(v => myAssignment(v.id)) : videos;
+  if (!list.length) {
+    area.innerHTML = view === 'mine'
+      ? `<div class="empty-state"><strong>Nothing assigned to you</strong><p>Videos assigned to you will show up here with their due dates.</p></div>`
+      : `<div class="empty-state"><strong>No videos yet</strong>
+        <p>${isAdmin ? 'Click “+ Add video” to share your first microlearning session.' : 'New short videos will show up here soon. Check back after your next coffee.'}</p></div>`;
     return;
   }
-  area.innerHTML = `<div class="mv-grid">${videos.map(v => {
+  area.innerHTML = `<div class="mv-grid">${list.map(v => {
     const p = playerFor(v);
     const thumb = p.thumb ? `style="background-image:linear-gradient(rgba(35,31,32,.25),rgba(35,31,32,.25)),url('${p.thumb}')"` : '';
+    const mine = myAssignment(v.id), mp = mine && progressFor(mine);
     return `<div class="mv-card">
       <div class="mv-thumb" ${thumb} role="button" tabindex="0" aria-label="Watch ${escHtml(v.title)}" onclick="openWatch('${v.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openWatch('${v.id}')}">
         <span class="mv-play"><svg width="22" height="22" viewBox="0 0 24 24" fill="#EE1A0F"><path d="M8 5v14l11-7z"/></svg></span>
@@ -193,18 +306,192 @@ function render() {
       </div>
       <div class="mv-body">
         <div class="mv-title">${escHtml(v.title)}</div>
+        ${mp ? `<div class="mv-assign">${statusPill(mp)}<span class="mv-due ${mp.overdue ? 'late' : ''}">${mine.due_date ? 'Due ' + dayLabel(mine.due_date) : 'Assigned to you'}</span></div>` : ''}
         ${v.description ? `<div class="mv-desc">${escHtml(v.description)}</div>` : ''}
-        ${isAdmin ? (() => { const s = statsFor(v.id); return `<div style="font-size:12px;color:var(--text-muted)">${s.viewers} viewer${s.viewers !== 1 ? 's' : ''} · ${fmtHours(s.totalSec)} watched</div>`; })() : ''}
+        ${isAdmin ? (() => {
+          const s = statsFor(v.id), asg = assignments.filter(a => a.video_id === v.id);
+          const done = asg.filter(a => progressFor(a).status === 'completed').length;
+          return `<div style="font-size:12px;color:var(--text-muted)">${s.viewers} viewer${s.viewers !== 1 ? 's' : ''} · ${fmtHours(s.totalSec)} watched${asg.length ? ` · ${done} of ${asg.length} assigned completed` : ''}</div>`;
+        })() : ''}
         <div class="mv-actions">
           <button class="btn btn-primary btn-sm" onclick="openWatch('${v.id}')">Watch</button>
           <button class="btn btn-ghost btn-sm" onclick="copyLink('${v.id}')">Copy link</button>
-          ${isAdmin ? `<button class="btn btn-secondary btn-sm" onclick="openInsights('${v.id}')">Insights</button>
+          ${isAdmin ? `<button class="btn btn-secondary btn-sm" onclick="openAssign('${v.id}')">Assign</button>
+          <button class="btn btn-secondary btn-sm" onclick="openInsights('${v.id}')">Insights</button>
           <button class="btn btn-ghost btn-sm" onclick="openEditor('${v.id}')">Edit</button>
           <button class="btn btn-ghost btn-sm" onclick="deleteVideo('${v.id}')">Delete</button>` : ''}
         </div>
       </div>
     </div>`;
   }).join('')}</div>`;
+}
+
+// ── Assign (admin / hr) ─────────────────────────────────────────
+let asVideos = new Set(), asUsers = new Set(), asBusy = false;
+
+function openAssign(videoId) {
+  asVideos = new Set(videoId ? [videoId] : []);
+  asUsers = new Set();
+  document.getElementById('as-due').value = '';
+  document.getElementById('as-q').value = '';
+  const us = Object.values(userById);
+  const opts = (key, all) => `<option value="">${all}</option>` + [...new Set(us.map(u => u[key]).filter(Boolean))].sort().map(x => `<option value="${escHtml(x)}">${escHtml(x)}</option>`).join('');
+  document.getElementById('as-dept').innerHTML = opts('department', 'All departments');
+  document.getElementById('as-role').innerHTML = opts('role', 'All roles');
+  showAssignError('');
+  renderAssignVideos(); renderAssignUsers();
+  openModal('assign-modal');
+}
+function showAssignError(msg) { const el = document.getElementById('as-error'); el.textContent = msg; el.style.display = msg ? '' : 'none'; }
+function renderAssignVideos() {
+  document.getElementById('as-videos').innerHTML = videos.map(v => `<label class="as-row">
+    <input type="checkbox" ${asVideos.has(v.id) ? 'checked' : ''} onchange="toggleAssignVideo('${v.id}', this.checked)">
+    <span>${escHtml(v.title)}${v.duration_minutes ? ` <small>· ${v.duration_minutes} min</small>` : ''}</span></label>`).join('');
+}
+function toggleAssignVideo(id, on) { on ? asVideos.add(id) : asVideos.delete(id); renderAssignUsers(); }
+function shownAssignUsers() {
+  const q = document.getElementById('as-q').value.trim().toLowerCase();
+  const dept = document.getElementById('as-dept').value, role = document.getElementById('as-role').value;
+  return Object.values(userById).filter(u =>
+    (!dept || u.department === dept) && (!role || u.role === role) &&
+    (!q || (u.name || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q)))
+    .sort((a, b) => (a.name || a.email || '').localeCompare(b.name || b.email || ''));
+}
+function renderAssignUsers() {
+  const shown = shownAssignUsers();
+  const done = new Set(asVideos.size === 1 ? assignments.filter(a => a.video_id === [...asVideos][0]).map(a => a.user_id) : []);
+  document.getElementById('as-users').innerHTML = shown.length ? shown.map(u => `<label class="as-row">
+    <input type="checkbox" ${asUsers.has(u.id) ? 'checked' : ''} onchange="toggleAssignUser('${u.id}', this.checked)">
+    <span>${escHtml(u.name || u.email)}<br><small>${escHtml([u.department, u.role].filter(Boolean).join(' · '))}</small></span>
+    ${done.has(u.id) ? '<span class="tag">Already assigned</span>' : ''}</label>`).join('')
+    : '<div style="padding:14px;font-size:13px;color:var(--text-muted)">No one matches these filters.</div>';
+  document.getElementById('as-count').textContent = `${asUsers.size} selected`;
+}
+function toggleAssignUser(id, on) { on ? asUsers.add(id) : asUsers.delete(id); document.getElementById('as-count').textContent = `${asUsers.size} selected`; }
+function assignSelectShown(on) { shownAssignUsers().forEach(u => on ? asUsers.add(u.id) : asUsers.delete(u.id)); renderAssignUsers(); }
+
+async function submitAssign() {
+  if (asBusy) return;
+  if (!asVideos.size) return showAssignError('Choose at least one video.');
+  if (!asUsers.size) return showAssignError('Choose at least one learner.');
+  const due = document.getElementById('as-due').value || null;
+  if (due && due < today()) return showAssignError('The due date is in the past. Choose today or later, or leave it empty.');
+  const vids = [...asVideos], uids = [...asUsers];
+  const have = new Set(assignments.map(a => a.video_id + '|' + a.user_id));
+  const fresh = vids.map(v => ({ v, ids: uids.filter(u => !have.has(v + '|' + u)) }));
+  const newPairs = fresh.reduce((n, f) => n + f.ids.length, 0);
+  const btn = document.getElementById('as-btn');
+  asBusy = true; btn.disabled = true; btn.textContent = 'Assigning…'; showAssignError('');
+  try {
+    await MicroVideos.assign(vids, uids, due, currentUser.id);
+    assignments = await MicroVideos.getAssignments();
+    for (const f of fresh) {
+      const vid = videos.find(x => x.id === f.v);
+      try {
+        await Notifications.bulkCreate(f.ids, 'micro_assigned', `New microlearning assigned: ${vid?.title || ''}`,
+          `You have been assigned "${vid?.title || 'a video'}"${due ? `, due ${dayLabel(due)}` : ''}. Open Microlearning to watch it.`, { video_id: f.v });
+      } catch (e) { console.warn('Notification error:', e.message); }
+    }
+    closeModal('assign-modal');
+    render();
+    toast(newPairs ? `Assigned. ${newPairs} new assignment${newPairs !== 1 ? 's' : ''} created.` : 'Everyone selected already had these videos.', 'success');
+  } catch (e) {
+    showAssignError('Could not assign: ' + e.message + (/relation|schema cache/i.test(e.message) ? ' (Run supabase-microlearning-assign.sql in the Supabase SQL Editor first.)' : ''));
+  } finally { asBusy = false; btn.disabled = false; btn.textContent = 'Assign'; }
+}
+
+// ── Assignments report (admin / hr) ─────────────────────────────
+let rf = { video: '', dept: '', status: '', q: '' };
+function setRf(k, v) { rf[k] = v; renderReport(); }
+
+function reportRows() {
+  return assignments.map(a => {
+    const pr = progressFor(a), u = userById[a.user_id] || {};
+    return { ...pr, u };
+  }).filter(r => r.v.id &&
+    (!rf.video || r.a.video_id === rf.video) &&
+    (!rf.dept || r.u.department === rf.dept) &&
+    (!rf.status || (rf.status === 'overdue' ? r.overdue : r.status === rf.status)) &&
+    (!rf.q || ((r.u.name || '') + ' ' + (r.u.email || '')).toLowerCase().includes(rf.q.toLowerCase())))
+    .sort((x, y) => (y.overdue - x.overdue) || (x.u.name || '').localeCompare(y.u.name || '') || x.v.title.localeCompare(y.v.title));
+}
+
+function renderReport() {
+  const area = document.getElementById('mv-area');
+  if (!assignments.length) {
+    area.innerHTML = `<div class="empty-state"><strong>No assignments yet</strong>
+      <p>Use “Assign” on a video to give it to learners. Their progress will be tracked here.</p></div>`;
+    return;
+  }
+  const rows = reportRows();
+  const count = f => rows.filter(f).length;
+  const depts = [...new Set(Object.values(userById).map(u => u.department).filter(Boolean))].sort();
+  const tile = (label, value) => `<div class="card card-body" style="text-align:center;padding:14px 10px">
+    <div style="font-size:24px;font-weight:800;font-variant-numeric:tabular-nums">${value}</div>
+    <div style="font-size:12px;color:var(--text-muted)">${label}</div></div>`;
+  const done = count(r => r.status === 'completed');
+  area.innerHTML = `
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px">
+      <select class="mini-select" onchange="setRf('video', this.value)" aria-label="Video">
+        <option value="">All videos</option>${videos.map(v => `<option value="${v.id}" ${rf.video === v.id ? 'selected' : ''}>${escHtml(v.title)}</option>`).join('')}</select>
+      <select class="mini-select" onchange="setRf('dept', this.value)" aria-label="Department">
+        <option value="">All departments</option>${depts.map(d => `<option value="${escHtml(d)}" ${rf.dept === d ? 'selected' : ''}>${escHtml(d)}</option>`).join('')}</select>
+      <select class="mini-select" onchange="setRf('status', this.value)" aria-label="Status">
+        <option value="">All statuses</option>
+        ${[['not_started', 'Not started'], ['in_progress', 'In progress'], ['completed', 'Completed'], ['overdue', 'Overdue']].map(([k, l]) => `<option value="${k}" ${rf.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <input class="form-input" style="max-width:210px;padding:7px 10px" placeholder="Search learner" value="${escHtml(rf.q)}" aria-label="Search learner"
+        onchange="setRf('q', this.value)" onkeydown="if(event.key==='Enter')setRf('q', this.value)">
+      <span style="flex:1"></span>
+      <button class="btn btn-secondary btn-sm" onclick="exportReport()" ${rows.length ? '' : 'disabled'}>Export CSV</button>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-bottom:20px">
+      ${tile('Assignments', rows.length)}
+      ${tile('Completed', done)}
+      ${tile('In progress', count(r => r.status === 'in_progress'))}
+      ${tile('Not started', count(r => r.status === 'not_started'))}
+      ${tile('Overdue', count(r => r.overdue))}
+      ${tile('Completion rate', rows.length ? Math.round(done / rows.length * 100) + '%' : '—')}
+    </div>
+    ${rows.length ? `<div class="table-wrap"><table>
+      <thead><tr><th>Learner</th><th>Video</th><th>Assigned</th><th>Due</th><th>Status</th><th>Progress</th><th>Watch time</th><th>Last watched</th><th></th></tr></thead>
+      <tbody>${rows.map(r => `<tr>
+        <td><strong>${escHtml(r.u.name || r.u.email || 'Unknown user')}</strong>${r.u.department ? `<div style="font-size:12px;color:var(--text-muted)">${escHtml(r.u.department)}</div>` : ''}</td>
+        <td style="max-width:220px">${escHtml(r.v.title)}</td>
+        <td style="white-space:nowrap">${dayLabel(r.a.assigned_at)}</td>
+        <td style="white-space:nowrap" class="${r.overdue ? 'mv-due late' : ''}">${dayLabel(r.a.due_date)}</td>
+        <td>${statusPill(r)}</td>
+        <td style="min-width:100px">${r.pct != null ? `<div class="rp-bar" title="${r.pct}%"><i style="width:${r.pct}%"></i></div><div style="font-size:11px;color:var(--text-muted);margin-top:3px">${r.pct}%</div>` : `<span style="font-size:12px;color:var(--text-muted)">${r.opened ? 'Opened' : '—'}</span>`}</td>
+        <td style="white-space:nowrap">${r.tracked ? fmtSecs(r.watchedSec) : '—'}</td>
+        <td style="white-space:nowrap">${r.last ? fmtDateTime(r.last) : '—'}</td>
+        <td><button class="btn btn-ghost btn-sm" onclick="removeAssignment('${r.a.id}')">Remove</button></td>
+      </tr>`).join('')}</tbody></table></div>
+      <div class="form-hint" style="margin-top:10px">Watch time is measured for uploaded files, YouTube and Vimeo. For Google Drive and other links we can only tell that the video was opened. A video counts as completed by the rule set in <code>completionStatus</code>.</div>`
+      : `<div class="empty-state"><strong>No assignments match these filters</strong><p>Change a filter to see more.</p></div>`}`;
+}
+
+async function removeAssignment(id) {
+  const a = assignments.find(x => x.id === id); if (!a) return;
+  const v = videos.find(x => x.id === a.video_id), u = userById[a.user_id];
+  if (!confirm(`Remove “${v?.title || 'this video'}” from ${u?.name || u?.email || 'this learner'}? Their watch history is kept.`)) return;
+  try { await MicroVideos.unassign(id); assignments = assignments.filter(x => x.id !== id); render(); toast('Assignment removed.', 'success'); }
+  catch (e) { toast('Could not remove: ' + e.message, 'error'); }
+}
+
+function csvCell(v) {
+  let t = v == null ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;          // keep spreadsheets from running text as a formula
+  return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+}
+function exportReport() {
+  const head = ['Learner', 'Email', 'Department', 'Video', 'Assigned on', 'Due date', 'Status', 'Overdue', 'Progress %', 'Watch time (minutes)', 'Last watched'];
+  const lines = [head.map(csvCell).join(',')];
+  reportRows().forEach(r => lines.push([
+    r.u.name, r.u.email, r.u.department, r.v.title, String(r.a.assigned_at).slice(0, 10), r.a.due_date || '',
+    STATUS_LABEL[r.status], r.overdue ? 'Yes' : 'No', r.pct == null ? '' : r.pct, r.tracked ? Math.round(r.watchedSec / 6) / 10 : '', r.last ? String(r.last).slice(0, 16).replace('T', ' ') : '',
+  ].map(csvCell).join(',')));
+  const url = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' }));
+  const a = document.createElement('a'); a.href = url; a.download = `microlearning_assignments_${today()}.csv`;
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
 }
 
 // ── Watch ───────────────────────────────────────────────────────
@@ -327,7 +614,7 @@ async function endWatch() {
   const t = tracker; tracker = null;
   if (ytPlayer) { try { ytPlayer.destroy(); } catch (e) {} ytPlayer = null; }
   document.getElementById('watch-player').innerHTML = '';   // stops playback
-  if (t) await t.stop();
+  if (t) { await t.stop(); refreshViews(); }
 }
 function closeWatch() { closeModal('watch-modal'); endWatch(); }
 document.getElementById('watch-modal').addEventListener('click', e => {
@@ -500,6 +787,7 @@ async function deleteVideo(id) {
   try {
     await MicroVideos.remove(v);
     videos = videos.filter(x => x.id !== id);
+    assignments = assignments.filter(a => a.video_id !== id);
     render();
     toast('Video deleted.', 'success');
   } catch (e) { toast('Could not delete: ' + e.message, 'error'); }
