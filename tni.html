@@ -7,21 +7,51 @@
   <link rel="stylesheet" href="css/style.css">
   <link rel="icon" type="image/png" href="assets/logo-icon.png">
   <style>
-    .tni-topic { border-top: 1px solid var(--border-2); padding-top: 16px; margin-top: 16px; }
-    .tni-topic:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
-    .tni-topic-title { font-size: 14px; font-weight: 600; margin-bottom: 10px; display: flex; gap: 10px; align-items: flex-start; }
-    .tni-num { flex: none; width: 22px; height: 22px; border-radius: 50%; background: #FDDB26; color: #231F20; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
-    .tni-scale { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 10px; }
+    /* Form */
+    .tni-intro { display: grid; grid-template-columns: 1.1fr 1fr; gap: 0; padding: 0; overflow: hidden; margin-bottom: 18px; }
+    .tni-intro-copy { background: var(--navy); color: #fff; padding: 24px 26px; }
+    .tni-intro-copy h2 { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 20px; font-weight: 800; margin: 0 0 8px; letter-spacing: -.01em; }
+    .tni-intro-copy p { margin: 0; font-size: 13.5px; line-height: 1.55; color: rgba(255,255,255,.78); max-width: 46ch; }
+    .tni-intro-copy .tni-eyebrow { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; background: #FDDB26; color: #231F20; padding: 3px 9px; border-radius: 999px; margin-bottom: 12px; }
+    .tni-intro-fields { padding: 22px 24px; display: grid; gap: 12px; align-content: center; }
+    .tni-guide { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 18px; }
+    .tni-guide div { border-radius: var(--radius); padding: 10px 8px; background: var(--surface); text-align: center; font-size: 11.5px; line-height: 1.35; color: var(--ink-2); box-shadow: inset 0 3px 0 var(--c); }
+    .tni-guide b { display: block; font-size: 17px; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .tni-q { --accent: var(--ink-4); background: var(--white); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: var(--radius-lg); padding: 18px 20px 16px; margin-bottom: 12px; box-shadow: var(--shadow-xs); transition: border-color .15s, box-shadow .15s; }
+    .tni-q.done { --accent: var(--c); }
+    .tni-q.missing { border-color: var(--red); box-shadow: 0 0 0 3px var(--red-light); }
+    .tni-q-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 14px; }
+    .tni-num { flex: none; width: 30px; height: 30px; border-radius: 8px; background: var(--surface-2); color: var(--ink-2); font-size: 13px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
+    .tni-q.done .tni-num { background: var(--c); color: #fff; }
+    .tni-q-title { font-size: 15px; font-weight: 700; line-height: 1.3; }
+    .tni-q-hint { font-size: 12.5px; color: var(--text-muted); margin-top: 3px; line-height: 1.45; }
+    .tni-scale { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
     .tni-scale label { position: relative; }
     .tni-scale input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; margin: 0; }
-    .tni-scale .pip { display: block; text-align: center; border: 1px solid var(--border-2); border-radius: var(--radius); padding: 8px 4px; font-size: 11.5px; font-weight: 600; color: var(--text-muted); background: var(--surface); pointer-events: none; }
-    .tni-scale input:checked + .pip { background: var(--red); border-color: var(--red); color: #fff; }
-    .tni-scale input:focus-visible + .pip { outline: 2px solid var(--red); outline-offset: 2px; }
+    .tni-scale .pip { display: flex; flex-direction: column; align-items: center; gap: 2px; border: 1.5px solid var(--border); border-radius: var(--radius); padding: 9px 4px 8px; background: var(--white); pointer-events: none; transition: background .12s, border-color .12s, color .12s, transform .12s; }
+    .tni-scale .pip b { font-size: 18px; font-weight: 800; color: var(--ink-2); font-variant-numeric: tabular-nums; line-height: 1.1; }
+    .tni-scale .pip span { font-size: 11px; font-weight: 600; color: var(--text-muted); text-align: center; line-height: 1.2; }
+    .tni-scale label:hover .pip { border-color: var(--c); background: var(--surface); }
+    .tni-scale input:checked + .pip { background: var(--c); border-color: var(--c); transform: translateY(-1px); }
+    .tni-scale input:checked + .pip b, .tni-scale input:checked + .pip span { color: #fff; }
+    .tni-scale input:focus-visible + .pip { outline: 2px solid var(--ink); outline-offset: 2px; }
+    .tni-flag-btn { margin-top: 12px; text-align: left; background: none; border: 0; padding: 0; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--ink-2); cursor: pointer; text-decoration: underline; text-decoration-color: var(--ink-4); text-underline-offset: 3px; }
+    .tni-flag-btn:hover { color: var(--red); text-decoration-color: var(--red); }
+    .tni-flag { display: none; margin-top: 10px; }
+    .tni-flag.open { display: block; }
+    .tni-bar { position: sticky; bottom: 0; z-index: 5; margin: 18px -4px 0; padding: 12px 16px; background: rgba(255,255,255,.96); backdrop-filter: blur(6px); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+    .tni-prog { flex: 1; min-width: 180px; }
+    .tni-prog-row { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-2); margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+    .tni-track { height: 6px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
+    .tni-fill { height: 100%; width: 0; background: var(--red); border-radius: 999px; transition: width .25s ease; }
+    .tni-bar.complete .tni-fill { background: var(--success); }
     .pill { display: inline-block; font-weight: 700; font-size: 12px; padding: 2px 10px; border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .pill-low { background: var(--red-light); color: var(--red); }
     .pill-mid { background: var(--warning-bg); color: var(--warning); }
     .pill-high { background: var(--success-bg); color: var(--success); }
-    @media (max-width: 600px) { .tni-scale .pip { font-size: 10.5px; padding: 8px 2px; } }
+    @media (max-width: 760px) { .tni-intro { grid-template-columns: 1fr; } .tni-guide { gap: 4px; } .tni-guide div { font-size: 10px; padding: 8px 2px; } }
+    @media (max-width: 600px) { .tni-intro-fields > div[style*="grid-template-columns"] { grid-template-columns: 1fr !important; } .tni-bar { margin: 14px 0 0; padding: 10px 12px; gap: 8px 10px; } .tni-prog { flex-basis: 100%; } .tni-bar .btn { flex: 1; justify-content: center; } .tni-scale { gap: 4px; } .tni-scale .pip span { font-size: 9.5px; } .tni-q { padding: 16px 14px 14px; } }
+    @media (prefers-reduced-motion: reduce) { .tni-fill, .tni-scale .pip { transition: none; } }
   </style>
 </head>
 <body>
@@ -57,7 +87,7 @@
       </div>
 
       <!-- ── Form ── -->
-      <div id="panel-form" style="max-width:780px">
+      <div id="panel-form" style="max-width:860px">
         <div id="form-area"></div>
       </div>
 
@@ -104,7 +134,6 @@ const TOPICS = [
   'Communication and objection handling',
   'Negotiation skills',
 ];
-const SCALE = ['1 · Major gap', '2 · Needs work', '3 · Meets bar', '4 · Strong', '5 · Excellent'];
 
 let currentUser = null, isAdmin = false, submissions = [], tab = 'form', busy = false, lastText = '';
 
@@ -144,51 +173,110 @@ const pillClass = score => score <= 2.4 ? 'pill-low' : score >= 3.8 ? 'pill-high
 const fmt1 = n => (Math.round(n * 10) / 10).toFixed(1);
 
 // ── Form ────────────────────────────────────────────────────────
+// Display titles for the form. TOPICS (above) keeps the full wording that is saved with each submission.
+const TOPIC_HINT = [
+  ['Candidate sourcing', 'Boolean search, job boards, referrals'],
+  ['ATS tool usage', ''],
+  ['Interview scheduling and coordination', ''],
+  ['Offer negotiation and closing', ''],
+  ['Rapport building', ''],
+  ['Healthcare credentialing and licensure', 'Including Compact vs. non-compact state licensure (NLC)'],
+  ['Pay package structure', 'Bill rate, pay rate, stipends'],
+  ['Per diem and tax home basics', ''],
+  ['Communication and objection handling', ''],
+  ['Negotiation skills', ''],
+];
+const SCALE = [['Major gap', '#C41208'], ['Needs work', '#D9601A'], ['Meets bar', '#C99700'], ['Strong', '#4E9A3A'], ['Excellent', '#0A7C4E']];
+
 function renderForm() {
   document.getElementById('form-area').innerHTML = `
-    <div class="card card-body" style="margin-bottom:16px">
-      <div class="card-title" style="margin-bottom:14px">Manager details</div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
-        <div class="form-group" style="margin-bottom:0">
+    <div class="card tni-intro">
+      <div class="tni-intro-copy">
+        <span class="tni-eyebrow">Manager observation</span>
+        <h2>How is your team doing, topic by topic?</h2>
+        <p>Rate your team's overall proficiency from what you have directly observed. It takes about five minutes, and L&amp;D uses the results to plan training.</p>
+      </div>
+      <div class="tni-intro-fields">
+        <div class="form-group" style="margin:0">
           <label class="form-label" for="f-manager">Manager name</label>
           <input class="form-input" id="f-manager" value="${escHtml(currentUser.name || '')}" placeholder="Full name">
         </div>
-        <div class="form-group" style="margin-bottom:0">
-          <label class="form-label" for="f-team">Team / vertical</label>
-          <input class="form-input" id="f-team" value="${escHtml(currentUser.department || '')}" placeholder="e.g. Travel Nursing, IT Staffing">
-        </div>
-        <div class="form-group" style="margin-bottom:0">
-          <label class="form-label" for="f-date">Observation date</label>
-          <input class="form-input" id="f-date" type="date" value="${todayStr()}">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div class="form-group" style="margin:0">
+            <label class="form-label" for="f-team">Team / vertical</label>
+            <input class="form-input" id="f-team" value="${escHtml(currentUser.department || '')}" placeholder="e.g. Travel Nursing">
+          </div>
+          <div class="form-group" style="margin:0">
+            <label class="form-label" for="f-date">Observation date</label>
+            <input class="form-input" id="f-date" type="date" value="${todayStr()}">
+          </div>
         </div>
       </div>
     </div>
 
-    <div class="card card-body" style="margin-bottom:16px">
-      <div class="card-title" style="margin-bottom:4px">Team topic ratings</div>
-      <div class="form-hint" style="margin:0 0 16px">Rate your team's overall proficiency in each topic from direct observation. 1 = needs significant improvement, 5 = excellent. If specific recruiters need focus on a topic, name them in the box below it.</div>
-      ${TOPICS.map((t, i) => `
-        <div class="tni-topic">
-          <div class="tni-topic-title"><span class="tni-num">${i + 1}</span><span>${escHtml(t)}</span></div>
-          <div class="tni-scale" role="radiogroup" aria-label="Rating for ${escHtml(t)}">
-            ${SCALE.map((l, si) => `<label><input type="radio" name="rate-${i}" value="${si + 1}"><span class="pip">${l}</span></label>`).join('')}
+    <div class="tni-guide" aria-label="Rating guide">
+      ${SCALE.map(([l, c], i) => `<div style="--c:${c}"><b>${i + 1}</b>${l}</div>`).join('')}
+    </div>
+
+    ${TOPICS.map((t, i) => `
+      <section class="tni-q" id="q-${i}" style="--c:${SCALE[0][1]}">
+        <div class="tni-q-head">
+          <span class="tni-num">${i + 1}</span>
+          <div>
+            <div class="tni-q-title">${escHtml(TOPIC_HINT[i][0])}</div>
+            ${TOPIC_HINT[i][1] ? `<div class="tni-q-hint">${escHtml(TOPIC_HINT[i][1])}</div>` : ''}
           </div>
-          <label class="form-label" for="focus-${i}" style="font-weight:400;color:var(--text-muted)">Recruiters needing focus on this topic (optional)</label>
+        </div>
+        <div class="tni-scale" role="radiogroup" aria-label="Rating for ${escHtml(TOPIC_HINT[i][0])}">
+          ${SCALE.map(([l, c], si) => `<label style="--c:${c}"><input type="radio" name="rate-${i}" value="${si + 1}"><span class="pip"><b>${si + 1}</b><span>${l}</span></span></label>`).join('')}
+        </div>
+        <button type="button" class="tni-flag-btn" id="flagbtn-${i}" onclick="toggleFlag(${i})">+ Name recruiters needing focus</button>
+        <div class="tni-flag" id="flag-${i}">
+          <label class="form-label" for="focus-${i}" style="font-weight:400;color:var(--text-muted)">Recruiters needing focus (optional)</label>
           <textarea class="form-textarea" id="focus-${i}" rows="1" style="min-height:40px" placeholder="e.g. Priya, Rohan"></textarea>
-        </div>`).join('')}
+        </div>
+      </section>`).join('')}
+
+    <div class="card card-body" style="margin-top:6px">
+      <div class="card-title" style="margin-bottom:10px">Anything else the training team should know?</div>
+      <textarea class="form-textarea" id="f-overall" aria-label="Overall comments" placeholder="Optional: context, wins, or concerns that the ratings don't capture"></textarea>
     </div>
 
-    <div class="card card-body" style="margin-bottom:16px">
-      <div class="card-title" style="margin-bottom:10px">Overall comments</div>
-      <label class="form-label" for="f-overall">Any additional context for the training team</label>
-      <textarea class="form-textarea" id="f-overall" placeholder="Optional"></textarea>
-    </div>
+    <div id="form-error" class="alert alert-error" style="display:none;margin-top:14px"></div>
 
-    <div id="form-error" class="alert alert-error" style="display:none;margin-bottom:12px"></div>
-    <div style="display:flex;gap:10px;flex-wrap:wrap">
+    <div class="tni-bar" id="tni-bar">
+      <div class="tni-prog">
+        <div class="tni-prog-row"><span id="prog-label">0 of ${TOPICS.length} topics rated</span><span id="prog-avg"></span></div>
+        <div class="tni-track"><div class="tni-fill" id="prog-fill"></div></div>
+      </div>
+      <button class="btn btn-secondary" type="button" onclick="if (confirm('Clear everything you have entered?')) renderForm()">Reset</button>
       <button class="btn btn-primary" id="submit-btn" onclick="submitForm()">Submit observation</button>
-      <button class="btn btn-secondary" onclick="if (confirm('Clear everything you have entered?')) renderForm()">Reset form</button>
     </div>`;
+  document.getElementById('form-area').onchange = e => { if (e.target.name && e.target.name.startsWith('rate-')) updateProgress(); };
+  updateProgress();
+}
+
+function toggleFlag(i) {
+  const box = document.getElementById('flag-' + i), open = !box.classList.contains('open');
+  box.classList.toggle('open', open);
+  document.getElementById('flagbtn-' + i).textContent = open ? '\u2212 Hide recruiter names' : '+ Name recruiters needing focus';
+  if (open) document.getElementById('focus-' + i).focus();
+}
+
+function updateProgress() {
+  const scores = [];
+  TOPICS.forEach((t, i) => {
+    const c = document.querySelector(`input[name="rate-${i}"]:checked`);
+    const card = document.getElementById('q-' + i);
+    if (!card) return;
+    card.classList.toggle('done', !!c);
+    if (c) { card.classList.remove('missing'); card.style.setProperty('--c', SCALE[+c.value - 1][1]); scores.push(+c.value); }
+  });
+  const n = scores.length;
+  document.getElementById('prog-label').textContent = n === TOPICS.length ? 'All topics rated' : `${n} of ${TOPICS.length} topics rated`;
+  document.getElementById('prog-avg').textContent = n ? `Average so far ${fmt1(scores.reduce((a, b) => a + b, 0) / n)} / 5` : '';
+  document.getElementById('prog-fill').style.width = (n / TOPICS.length * 100) + '%';
+  document.getElementById('tni-bar').classList.toggle('complete', n === TOPICS.length);
 }
 
 function formError(msg) {
@@ -205,7 +293,12 @@ async function submitForm() {
   const ratings = [];
   for (let i = 0; i < TOPICS.length; i++) {
     const c = document.querySelector(`input[name="rate-${i}"]:checked`);
-    if (!c) return formError(`Please rate every topic before submitting. Topic ${i + 1} (${TOPICS[i].split(' (')[0]}) is missing.`);
+    if (!c) {
+      const missing = TOPICS.map((_, k) => k).filter(k => !document.querySelector(`input[name="rate-${k}"]:checked`));
+      missing.forEach(k => document.getElementById('q-' + k).classList.add('missing'));
+      formError(`${missing.length} topic${missing.length > 1 ? 's' : ''} still need a rating (outlined in red).`);
+      return document.getElementById('q-' + missing[0]).scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
     ratings.push({ topic: TOPICS[i], score: parseInt(c.value), focus: document.getElementById('focus-' + i).value.trim() });
   }
   formError('');
