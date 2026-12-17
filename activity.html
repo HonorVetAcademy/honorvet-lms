@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Assignment Activity — HonorVet Academy</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="icon" type="image/png" href="assets/logo-icon.png">
+  <style>
+    .ac-filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 18px; }
+    .ac-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 24px; }
+    .ac-tile { text-align: center; padding: 16px 10px; }
+    .ac-tile b { display: block; font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .ac-tile span { font-size: 12px; color: var(--text-muted); }
+    .ac-kind { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 2px 10px; border-radius: 999px; white-space: nowrap; }
+    .k-course { background: var(--red-light); color: var(--red); }
+    .k-path   { background: var(--success-bg); color: var(--success); }
+    .k-video  { background: var(--teal-light); color: #7A6500; }
+    .k-self   { background: var(--warning-bg); color: var(--warning); }
+    .k-unk    { background: var(--surface-2); color: var(--ink-3); }
+    details.ac-who summary { cursor: pointer; color: var(--text-muted); font-size: 12.5px; }
+    details.ac-who ul { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; max-height: 160px; overflow-y: auto; }
+    .num { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="sidebar-logo">
+      <img class="logo-mark" src="assets/logo-icon.png" alt="HonorVet Technologies">
+      <div class="logo-text-wrap">
+        <div class="logo-text" id="app-name">HonorVet Academy</div>
+        <div class="logo-sub">Learning Platform</div>
+      </div>
+    </div>
+    <nav class="nav-section"><div class="nav-label">Menu</div><div id="nav-links"></div></nav>
+    <div class="sidebar-footer"><div class="user-chip" id="user-chip"></div></div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div>
+        <div class="topbar-title">Assignment Activity</div>
+        <div class="topbar-sub">Who assigned what, to whom, and when. Owner view.</div>
+      </div>
+      <div class="topbar-actions" style="display:flex;align-items:center;gap:10px">
+        <div id="notif-bell-wrap"></div>
+        <button class="btn btn-secondary" onclick="exportCsv()">⬇ Export CSV</button>
+      </div>
+    </header>
+
+    <div class="page">
+      <div id="ac-area"><div class="spinner"></div></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/db.js"></script>
+<script src="js/app.js"></script>
+<script>
+document.getElementById('app-name').textContent = APP_CONFIG.appName;
+
+let events = [], userById = {}, f = { by: '', kind: '', days: '30' };
+const LIMIT = 300;
+
+const KIND = {
+  course:  { label: 'Course assigned',        cls: 'k-course' },
+  path:    { label: 'Learning path assigned', cls: 'k-path' },
+  video:   { label: 'Video assigned',         cls: 'k-video' },
+  self:    { label: 'Self-enrolled',          cls: 'k-self' },
+  unknown: { label: 'Enrolled (not recorded)', cls: 'k-unk' },
+};
+
+(async () => {
+  const me = await requireAuth();
+  if (!me) return;
+  // Admin or HR who has been given Owner access (see supabase-owner.sql)
+  if (!['admin', 'hr'].includes(me.role) || !me.is_owner) { window.location.href = 'dashboard.html'; return; }
+  renderNav('activity', me);
+  renderNotifBell(me.id, 'notif-bell-wrap');
+  renderUserChip(me);
+
+  try {
+    const [users, courses, enrollments, paths, pathEnr, videos, vidAsg] = await Promise.all([
+      Users.getAll(), Courses.getAll(), Enrollments.getAll(), LearningPaths.getAll(), LearningPaths.getAllEnrollments(),
+      MicroVideos.getAll().catch(() => []), MicroVideos.getAssignments().catch(() => []),
+    ]);
+    users.forEach(u => { userById[u.id] = u; });
+    const title = (list, id, fallback) => (list.find(x => x.id === id) || {}).title || fallback;
+
+    // Path assignments also create course enrolments (source 'path'); show those once, as the path.
+    enrollments.filter(e => e.enrollment_source !== 'path').forEach(e => {
+      const src = e.enrollment_source || (e.assigned_by ? 'assigned' : 'unknown');
+      events.push({ when: e.created_at, by: src === 'self' ? e.user_id : e.assigned_by, kind: src === 'assigned' ? 'course' : src,
+                    item: title(courses, e.course_id, 'Deleted course'), learner: e.user_id });
+    });
+    pathEnr.forEach(p => events.push({ when: p.assigned_at, by: p.assigned_by, kind: 'path',
+                    item: title(paths, p.path_id, 'Deleted path'), learner: p.user_id }));
+    vidAsg.forEach(a => events.push({ when: a.assigned_at, by: a.assigned_by, kind: 'video',
+                    item: title(videos, a.video_id, 'Deleted video'), learner: a.user_id }));
+    events = events.filter(e => e.when).sort((a, b) => String(b.when).localeCompare(String(a.when)));
+  } catch (e) {
+    document.getElementById('ac-area').innerHTML = `<div class="alert alert-error">Couldn't load activity: ${escHtml(e.message)}</div>`;
+    return;
+  }
+  render();
+})();
+
+const nameOf = id => id ? ((userById[id] || {}).name || (userById[id] || {}).email || 'Unknown user') : 'Not recorded';
+const isAssignment = e => e.kind !== 'self';
+
+function visible() {
+  const cutoff = f.days === 'all' ? 0 : Date.now() - Number(f.days) * 86400000;
+  return events.filter(e => new Date(e.when).getTime() >= cutoff && (!f.kind || e.kind === f.kind) &&
+    (!f.by || (f.by === '__none' ? !e.by : e.by === f.by)));
+}
+
+// One line per assigner + item + minute, so assigning a course to 200 people is a single row
+function grouped(list) {
+  const map = new Map();
+  list.forEach(e => {
+    const key = [e.by, e.kind, e.item, String(e.when).slice(0, 16)].join('|');
+    if (!map.has(key)) map.set(key, { ...e, learners: [] });
+    map.get(key).learners.push(e.learner);
+  });
+  return [...map.values()];
+}
+
+function setF(k, v) { f[k] = v; render(); }
+
+function render() {
+  const all = events;
+  const list = visible(), groups = grouped(list);
+  const assignerIds = [...new Set(all.filter(isAssignment).map(e => e.by || '__none'))];
+  const assignments = list.filter(isAssignment);
+
+  // Per-assigner summary (assignments only; self-enrolments are the learner's own action)
+  const sum = {};
+  assignments.forEach(e => {
+    const k = e.by || '__none';
+    const s = sum[k] || (sum[k] = { id: e.by, course: 0, path: 0, video: 0, unknown: 0, learners: new Set(), last: null });
+    s[e.kind]++; s.learners.add(e.learner);
+    if (!s.last || e.when > s.last) s.last = e.when;
+  });
+  const sumRows = Object.values(sum).sort((a, b) => String(b.last).localeCompare(String(a.last)));
+  const selfCount = list.filter(e => e.kind === 'self').length;
+
+  const tile = (label, v) => `<div class="card card-body ac-tile"><b>${v}</b><span>${label}</span></div>`;
+  document.getElementById('ac-area').innerHTML = `
+    <div class="ac-filters">
+      <select class="mini-select" onchange="setF('days', this.value)" aria-label="Period">
+        ${[['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['all', 'All time']].map(([v, l]) => `<option value="${v}" ${f.days === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <select class="mini-select" onchange="setF('by', this.value)" aria-label="Assigned by">
+        <option value="">Everyone</option>
+        ${assignerIds.map(id => `<option value="${id}" ${f.by === id ? 'selected' : ''}>${escHtml(id === '__none' ? 'Not recorded' : nameOf(id))}</option>`).join('')}</select>
+      <select class="mini-select" onchange="setF('kind', this.value)" aria-label="Type">
+        <option value="">All types</option>
+        ${Object.entries(KIND).map(([k, v]) => `<option value="${k}" ${f.kind === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
+    </div>
+
+    <div class="ac-tiles">
+      ${tile('Assignments', assignments.length)}
+      ${tile('Admins assigning', sumRows.filter(s => s.id).length)}
+      ${tile('Learners reached', new Set(assignments.map(e => e.learner)).size)}
+      ${tile('Self-enrolments', selfCount)}
+    </div>
+
+    <div class="section-head"><div class="section-title">By assigner</div></div>
+    ${sumRows.length ? `<div class="table-wrap" style="margin-bottom:26px"><table>
+      <thead><tr><th>Assigned by</th><th>Courses</th><th>Learning paths</th><th>Videos</th><th>Learners reached</th><th>Last activity</th></tr></thead>
+      <tbody>${sumRows.map(s => `<tr style="cursor:pointer" onclick="setF('by', '${s.id || '__none'}')">
+        <td><strong>${escHtml(nameOf(s.id))}</strong>${s.id && userById[s.id] ? `<div style="font-size:12px;color:var(--text-muted)">${escHtml(userById[s.id].role || '')}</div>` : ''}</td>
+        <td class="num">${s.course}</td><td class="num">${s.path}</td><td class="num">${s.video}</td><td class="num">${s.learners.size}</td>
+        <td style="white-space:nowrap">${fmtDateTime(s.last)}</td></tr>`).join('')}</tbody></table></div>`
+      : `<div class="empty-state" style="margin-bottom:26px"><strong>No assignments in this period</strong><p>Try a longer period or another filter.</p></div>`}
+
+    <div class="section-head"><div class="section-title">Activity</div></div>
+    ${groups.length ? `<div class="table-wrap"><table>
+      <thead><tr><th>When</th><th>By</th><th>Type</th><th>Item</th><th>Learners</th></tr></thead>
+      <tbody>${groups.slice(0, LIMIT).map(g => `<tr>
+        <td style="white-space:nowrap">${fmtDateTime(g.when)}</td>
+        <td>${g.kind === 'self' ? '<span style="color:var(--text-muted)">The learner</span>' : escHtml(nameOf(g.by))}</td>
+        <td><span class="ac-kind ${KIND[g.kind].cls}">${KIND[g.kind].label}</span></td>
+        <td style="max-width:280px">${escHtml(g.item)}</td>
+        <td>${g.learners.length === 1 ? escHtml(nameOf(g.learners[0])) : `<details class="ac-who"><summary>${g.learners.length} learners</summary><ul>${g.learners.map(id => `<li>${escHtml(nameOf(id))}</li>`).join('')}</ul></details>`}</td>
+      </tr>`).join('')}</tbody></table></div>
+      ${groups.length > LIMIT ? `<div class="form-hint" style="margin-top:10px">Showing the latest ${LIMIT} of ${groups.length} entries. Narrow the period or filter, or export the CSV for everything.</div>` : ''}`
+      : `<div class="empty-state"><strong>No activity matches</strong><p>Change a filter to see more.</p></div>`}
+    <div class="form-hint" style="margin-top:12px">Assignments made before tracking was added show “Not recorded”. Assignments made together (for example a course given to a whole team) are grouped into one line.</div>`;
+}
+
+function csvCell(v) {
+  let t = v == null ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
+  return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+}
+function exportCsv() {
+  const lines = [['When', 'By', 'Type', 'Item', 'Learner', 'Learner email'].map(csvCell).join(',')];
+  visible().forEach(e => lines.push([String(e.when).slice(0, 16).replace('T', ' '), e.kind === 'self' ? 'The learner' : nameOf(e.by), KIND[e.kind].label, e.item,
+    nameOf(e.learner), (userById[e.learner] || {}).email || ''].map(csvCell).join(',')));
+  const url = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' }));
+  const a = document.createElement('a'); a.href = url; a.download = `assignment_activity_${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+}
+</script>
+</body>
+</html>

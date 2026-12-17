@@ -638,6 +638,11 @@ const LearningPaths = {
     const { error } = await sb().from('learning_path_courses').insert(courseIds.map((id, i) => ({ path_id: pathId, course_id: id, position: i })));
     if (error) throw error;
   },
+  async getAllEnrollments() {   // admin/hr/manager: every path assignment
+    const { data, error } = await sb().from('path_enrollments').select('*');
+    if (error) throw error;
+    return data || [];
+  },
   async assign(pathId, userIds, assignedBy = null) {
     if (!userIds.length) return;
     const prow = uid => ({ user_id: uid, path_id: pathId, assigned_by: assignedBy });

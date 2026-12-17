@@ -79,6 +79,9 @@ function renderNav(activePage, user) {
   if (isAdmin || isTrainer) {
     items.push({ href: 'assign.html', icon: iconSettings(), label: 'Assign Courses', page: 'assign' });
   }
+  if (isAdmin && user?.is_owner) {
+    items.push({ href: 'activity.html', icon: iconChart(), label: 'Assignment Activity', page: 'activity' });
+  }
   if (isAdmin) {
     items.push(
       { href: 'live-quiz.html', icon: iconQuiz(),   label: '1:1 Quiz',       page: 'live-quiz' },
