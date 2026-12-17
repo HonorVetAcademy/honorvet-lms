@@ -190,12 +190,16 @@ const Enrollments = {
     return data || [];
   },
 
-  async enroll(userId, courseId) {
-    const { data, error } = await sb()
-      .from('enrollments')
-      .upsert({ user_id: userId, course_id: courseId, status: 'not_started' }, { onConflict: 'user_id,course_id' })
-      .select()
-      .single();
+  // A learner enrolling themselves (catalog "Enrol", or opening a course page directly).
+  // An existing enrolment is returned untouched, so its status and source are never reset.
+  async enroll(userId, courseId, source = 'self') {
+    const { data: existing } = await sb().from('enrollments').select('*').eq('user_id', userId).eq('course_id', courseId).maybeSingle();
+    if (existing) return existing;
+    const row = { user_id: userId, course_id: courseId, status: 'not_started', enrollment_source: source };
+    let { data, error } = await sb().from('enrollments').insert(row).select().single();
+    if (error && /enrollment_source/.test(error.message)) {   // supabase-enrollment-source.sql not run yet
+      ({ data, error } = await sb().from('enrollments').insert({ user_id: userId, course_id: courseId, status: 'not_started' }).select().single());
+    }
     if (error) throw error;
     return data;
   },
@@ -254,8 +258,11 @@ const Enrollments = {
     const newIds = userIds.filter(uid => !existingIds.has(uid));
 
     if (newIds.length) {
-      const rows = newIds.map(uid => ({ user_id: uid, course_id: courseId, status: 'not_started', assigned_by: assignedBy }));
-      const { error } = await sb().from('enrollments').insert(rows);
+      const rows = newIds.map(uid => ({ user_id: uid, course_id: courseId, status: 'not_started', assigned_by: assignedBy, enrollment_source: 'assigned' }));
+      let { error } = await sb().from('enrollments').insert(rows);
+      if (error && /enrollment_source/.test(error.message)) {   // supabase-enrollment-source.sql not run yet
+        ({ error } = await sb().from('enrollments').insert(rows.map(({ enrollment_source, ...r }) => r)));
+      }
       if (error) throw error;
     }
     if (existingIds.size) {
@@ -631,17 +638,29 @@ const LearningPaths = {
     const { error } = await sb().from('learning_path_courses').insert(courseIds.map((id, i) => ({ path_id: pathId, course_id: id, position: i })));
     if (error) throw error;
   },
-  async assign(pathId, userIds) {
+  async assign(pathId, userIds, assignedBy = null) {
     if (!userIds.length) return;
-    const { error } = await sb().from('path_enrollments').upsert(userIds.map(uid => ({ user_id: uid, path_id: pathId })), { onConflict: 'user_id,path_id' });
+    const prow = uid => ({ user_id: uid, path_id: pathId, assigned_by: assignedBy });
+    let { error } = await sb().from('path_enrollments').upsert(userIds.map(prow), { onConflict: 'user_id,path_id' });
+    if (error && /assigned_by/.test(error.message)) {   // supabase-enrollment-source.sql not run yet
+      ({ error } = await sb().from('path_enrollments').upsert(userIds.map(uid => ({ user_id: uid, path_id: pathId })), { onConflict: 'user_id,path_id' }));
+    }
     if (error) throw error;
-    // Enroll users in all courses in the path, and notify
+    // Enroll users in the path's courses, and notify. Anyone already enrolled in a course keeps their
+    // progress and their original assigned-by / source: only missing enrolments are created.
     const paths = await LearningPaths.getAll();
     const path = paths.find(p => p.id === pathId);
     if (path?.learning_path_courses?.length) {
       for (const pc of path.learning_path_courses) {
-        const rows = userIds.map(uid => ({ user_id: uid, course_id: pc.course_id, status: 'not_started' }));
-        await sb().from('enrollments').upsert(rows, { onConflict: 'user_id,course_id' });
+        const { data: have } = await sb().from('enrollments').select('user_id').eq('course_id', pc.course_id).in('user_id', userIds);
+        const haveIds = new Set((have || []).map(r => r.user_id));
+        const rows = userIds.filter(uid => !haveIds.has(uid)).map(uid => ({ user_id: uid, course_id: pc.course_id, status: 'not_started', assigned_by: assignedBy, enrollment_source: 'path' }));
+        if (!rows.length) continue;
+        let { error: e2 } = await sb().from('enrollments').insert(rows);
+        if (e2 && /enrollment_source/.test(e2.message)) {
+          ({ error: e2 } = await sb().from('enrollments').insert(rows.map(({ enrollment_source, ...r }) => r)));
+        }
+        if (e2) throw e2;
       }
     }
     await Notifications.bulkCreate(userIds, 'path_assigned', 'Learning path assigned',

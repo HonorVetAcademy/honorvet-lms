@@ -32,6 +32,13 @@
           <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           <input type="search" id="report-search" placeholder="Filter rows…" oninput="filterReportRows()">
         </div>
+        <select class="mini-select" id="report-source" onchange="filterReportRows()" aria-label="Enrolment type">
+          <option value="">All enrolment types</option>
+          <option value="self">Self-enrolled</option>
+          <option value="assigned">Assigned</option>
+          <option value="path">Learning path</option>
+          <option value="unknown">Not recorded</option>
+        </select>
         <div id="notif-bell-wrap"></div>
         <button class="btn btn-secondary" onclick="exportCSV()">⬇ Export CSV</button>
       </div>
@@ -43,6 +50,7 @@
         <div class="stat-card"><div class="stat-label" id="s-users-label">Total Users</div><div class="stat-value" id="s-users">—</div></div>
         <div class="stat-card"><div class="stat-label" id="s-courses-label">Total Courses</div><div class="stat-value" id="s-courses">—</div></div>
         <div class="stat-card"><div class="stat-label">Completions</div><div class="stat-value" id="s-completed">—</div></div>
+        <div class="stat-card"><div class="stat-label">Self-enrolments</div><div class="stat-value" id="s-self">—</div><div class="stat-sub">learners who enrolled themselves</div></div>
         <div class="stat-card"><div class="stat-label">Compliance Rate</div><div class="stat-value" id="s-compliance">—</div><div class="stat-sub">mandatory courses</div></div>
       </div>
 
@@ -122,11 +130,18 @@ function switchTab(btn) {
   filterReportRows();
 }
 
+// How an enrolment came about. Rows from before tracking began have no source recorded.
+const SOURCE_LABEL = { self: 'Self-enrolled', assigned: 'Assigned', path: 'Learning path', unknown: 'Not recorded' };
+const SOURCE_BADGE = { self: 'badge-yellow', assigned: 'badge-blue', path: 'badge-green', unknown: 'badge-gray' };
+const sourceOf = e => e.enrollment_source || (e.assigned_by ? 'assigned' : 'unknown');
+
 // Live filter across the visible tab's table rows / compliance cards
 function filterReportRows() {
   const q = (document.getElementById('report-search')?.value || '').toLowerCase();
+  const src = document.getElementById('report-source')?.value || '';
   document.querySelectorAll('#tabs-wrap table tbody tr').forEach(tr => {
-    tr.style.display = (!q || tr.textContent.toLowerCase().includes(q)) ? '' : 'none';
+    const okSource = !src || !tr.dataset.source || tr.dataset.source === src;
+    tr.style.display = (okSource && (!q || tr.textContent.toLowerCase().includes(q))) ? '' : 'none';
   });
   document.querySelectorAll('#compliance-area .card').forEach(card => {
     card.style.display = (!q || card.textContent.toLowerCase().includes(q)) ? '' : 'none';
@@ -174,6 +189,7 @@ let isTrainerView = false;
   document.getElementById('s-users').textContent      = scopedUserCount;
   document.getElementById('s-courses').textContent    = scopedCourseCount;
   document.getElementById('s-completed').textContent  = completed;
+  document.getElementById('s-self').textContent       = allEnrollments.filter(e => sourceOf(e) === 'self').length;
   document.getElementById('s-compliance').textContent = compliance + '%';
 
   renderFullReportTable();
@@ -258,7 +274,7 @@ function renderFullReportTable() {
   }
   document.getElementById('full-report-wrap').innerHTML = `<table>
     <thead><tr>
-      <th>Employee</th><th>Course</th><th>Assigned By</th><th>Assigned On</th>
+      <th>Employee</th><th>Course</th><th>How enrolled</th><th>Assigned By</th><th>Enrolled On</th>
       <th>Completed On</th><th>Time Taken</th><th>Score</th><th>Status</th><th></th>
     </tr></thead>
     <tbody>${rows.map((e, i) => {
@@ -267,6 +283,7 @@ function renderFullReportTable() {
       const courseLabel = c ? `${c.icon || '📖'} ${c.title}` : `<span style="color:var(--danger)">⚠ Deleted course</span>`;
       const assigner = e.assigned_by ? allUsers.find(u2 => u2.id === e.assigned_by) : null;
       const assignedByLabel = assigner ? (assigner.name || assigner.email) : '<span style="color:var(--text-dim)">—</span>';
+      const src = sourceOf(e);
       const detail = computeScoreDetail(e.user_id, e.course_id);
       const scoreLabel = detail ? `${detail.correct}/${detail.total} · ${detail.score}%${detail.passed ? '' : ' ⚠'}` : '—';
       const timeTaken = (e.completed_at && e.created_at) ? fmtDuration(new Date(e.completed_at) - new Date(e.created_at)) : '—';
@@ -281,7 +298,7 @@ function renderFullReportTable() {
         : '';
       const toggleCell = `<div style="display:flex;gap:4px;flex-wrap:wrap">${viewPart}${resetPart}</div>`;
       const detailRow = wrongCount
-        ? `<tr id="${rowId}" style="display:none"><td colspan="9" style="background:var(--bg-alt,#f8f8f8)">
+        ? `<tr id="${rowId}" style="display:none"><td colspan="10" style="background:var(--bg-alt,#f8f8f8)">
              <div style="padding:10px 6px"><strong style="font-size:12.5px">Missed questions (attempt ${detail.attemptNumber}):</strong>
                <ol style="margin:8px 0 0;padding-left:20px;font-size:12.5px;color:var(--text-muted)">
                  ${detail.wrongQuestions.map(q => `<li style="margin-bottom:10px">
@@ -293,9 +310,10 @@ function renderFullReportTable() {
              </div>
            </td></tr>`
         : '';
-      return `<tr>
+      return `<tr data-source="${src}">
         <td><strong>${u.name || '—'}</strong><div style="font-size:11.5px;color:var(--text-muted)">${u.email || ''}</div></td>
         <td>${courseLabel}</td>
+        <td><span class="badge ${SOURCE_BADGE[src]}">${SOURCE_LABEL[src]}</span></td>
         <td style="color:var(--text-muted)">${assignedByLabel}</td>
         <td style="color:var(--text-muted);white-space:nowrap">${fmtDateTime(e.created_at)}</td>
         <td style="color:var(--text-muted);white-space:nowrap">${e.completed_at ? fmtDateTime(e.completed_at) : '—'}</td>
@@ -457,6 +475,7 @@ function exportCSV() {
       name: u.name||'', email: u.email||'', role: u.role||'', department: u.department||'',
       course: c.title||e.course_id, mandatory: c.is_mandatory ? 'Yes':'No',
       assignedBy: assigner ? (assigner.name || assigner.email) : '',
+      enrolType: SOURCE_LABEL[sourceOf(e)],
       status: e.status, assignedAt: e.created_at||'', completedAt: e.completed_at||'', timeTaken,
       quizScore: detail ? detail.score + '%' : '',
       quizCorrect: detail ? `${detail.correct}/${detail.total}` : '',
@@ -466,9 +485,9 @@ function exportCSV() {
     };
   }
   const rows = Object.values(byUser);
-  const header = 'Name,Email,Role,Department,Course,Mandatory,Assigned By,Status,Assigned At,Completed At,Time Taken,Quiz Score,Correct/Total,Quiz Passed,Quiz Attempts,Wrong Questions (with their answer and correct answer)';
+  const header = 'Name,Email,Role,Department,Course,Mandatory,Enrolment Type,Assigned By,Status,Enrolled At,Completed At,Time Taken,Quiz Score,Correct/Total,Quiz Passed,Quiz Attempts,Wrong Questions (with their answer and correct answer)';
   const csv = [header, ...rows.map(r =>
-    [r.name,r.email,r.role,r.department,r.course,r.mandatory,r.assignedBy,r.status,r.assignedAt,r.completedAt,r.timeTaken,r.quizScore,r.quizCorrect,r.quizPassed,r.quizAttempts,r.wrongQuestions]
+    [r.name,r.email,r.role,r.department,r.course,r.mandatory,r.enrolType,r.assignedBy,r.status,r.assignedAt,r.completedAt,r.timeTaken,r.quizScore,r.quizCorrect,r.quizPassed,r.quizAttempts,r.wrongQuestions]
       .map(v => `"${String(v).replace(/"/g,'""')}"`)
       .join(',')
   )].join('\n');

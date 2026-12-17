@@ -947,7 +947,7 @@ async function doPathAssign() {
       ids = users.map(u => u.id);
       if (!ids.length) throw new Error('No users found for this filter.');
     }
-    await LearningPaths.assign(pathId, ids);
+    await LearningPaths.assign(pathId, ids, currentAdminUser?.id || null);
     alertEl.innerHTML = `<div class="alert alert-success">✓ Path assigned to ${ids.length} user${ids.length>1?'s':''}. They have been enrolled in all courses and notified.</div>`;
     btn.textContent = 'Done ✓';
   } catch(e) {
