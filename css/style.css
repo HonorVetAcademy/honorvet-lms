@@ -369,6 +369,8 @@ img { max-width: 100%; }
 }
 .cc-prog-row b { color: var(--ink-2); }
 .cc-prog-row b.ok { color: var(--success); }
+.cc-due { display: inline-block; align-self: flex-start; font-size: 12px; font-weight: 600; color: var(--ink-2); background: var(--surface-2); padding: 3px 10px; border-radius: 999px; margin-bottom: 8px; }
+.cc-due.late { color: var(--red); background: var(--red-light); }
 .cc-mini { height: 5px; background: var(--surface-2); border-radius: 3px; overflow: hidden; }
 .cc-mini > i { display: block; height: 100%; border-radius: 3px; }
 .cc-mini > i.b { background: var(--red); }

@@ -248,7 +248,7 @@ const Enrollments = {
     }
   },
 
-  async bulkAssign(courseId, userIds, assignedBy = null) {
+  async bulkAssign(courseId, userIds, assignedBy = null, dueDate = null) {
     // Split into new vs already-enrolled: an upsert would blindly reset
     // status/progress back to 'not_started' for anyone who already
     // completed this course, so existing rows only get assigned_by updated.
@@ -258,23 +258,28 @@ const Enrollments = {
     const newIds = userIds.filter(uid => !existingIds.has(uid));
 
     if (newIds.length) {
-      const rows = newIds.map(uid => ({ user_id: uid, course_id: courseId, status: 'not_started', assigned_by: assignedBy, enrollment_source: 'assigned' }));
+      const rows = newIds.map(uid => ({ user_id: uid, course_id: courseId, status: 'not_started', assigned_by: assignedBy, enrollment_source: 'assigned', due_date: dueDate || null }));
       let { error } = await sb().from('enrollments').insert(rows);
-      if (error && /enrollment_source/.test(error.message)) {   // supabase-enrollment-source.sql not run yet
-        ({ error } = await sb().from('enrollments').insert(rows.map(({ enrollment_source, ...r }) => r)));
+      if (error && /enrollment_source|due_date/.test(error.message)) {   // a newer SQL file has not been run yet
+        if (dueDate && /due_date/.test(error.message)) throw new Error('Run supabase-due-dates.sql in the Supabase SQL Editor to use due dates.');
+        ({ error } = await sb().from('enrollments').insert(rows.map(({ enrollment_source, due_date, ...r }) => r)));
       }
       if (error) throw error;
     }
     if (existingIds.size) {
       const { error } = await sb().from('enrollments').update({ assigned_by: assignedBy }).eq('course_id', courseId).in('user_id', Array.from(existingIds));
       if (error) throw error;
+      if (dueDate) {   // a new due date applies to anyone who hasn't finished
+        const { error: dErr } = await sb().from('enrollments').update({ due_date: dueDate }).eq('course_id', courseId).in('user_id', Array.from(existingIds)).neq('status', 'completed');
+        if (dErr) throw dErr;
+      }
     }
     if (newIds.length) {
       try {
         const course = await Courses.getById(courseId);
         await Notifications.bulkCreate(newIds, 'course_assigned',
           `New course assigned: ${course?.title || courseId}`,
-          `You have been enrolled in "${course?.title || courseId}". Log in to start learning.`,
+          `You have been enrolled in "${course?.title || courseId}"${dueDate ? `, due ${new Date(dueDate + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}. Log in to start learning.`,
           { course_id: courseId, course_title: course?.title || courseId });
       } catch(e) { console.warn('Notification error:', e.message); }
     }

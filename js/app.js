@@ -325,6 +325,15 @@ function courseCardHTML(course, opts = {}) {
        </div>`
     : '';
 
+  // Due date: shown until the course is completed; red once it has passed
+  let dueBlock = '';
+  if (enr?.due_date && status !== 'completed') {
+    const t = new Date(), todayStr = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+    const late = enr.due_date < todayStr;
+    const label = new Date(enr.due_date + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    dueBlock = `<div class="cc-due${late ? ' late' : ''}">${late ? 'Overdue · was due ' : 'Due '}${label}</div>`;
+  }
+
   return `<article class="course-card">
     <div class="cc-thumb${cover ? ' has-photo' : ''}" style="${thumbStyle}">
       ${cover ? '<div class="cc-shade"></div>' : `<span class="cc-wm">${icon}</span>`}
@@ -336,6 +345,7 @@ function courseCardHTML(course, opts = {}) {
       <div class="cc-eyebrow">${cat}</div>
       <div class="cc-title">${course.title}</div>
       <div class="cc-desc">${course.description || ''}</div>
+      ${dueBlock}
       ${progressBlock}
     </div>
     <div class="cc-foot">

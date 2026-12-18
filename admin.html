@@ -175,6 +175,11 @@
           <option value="hr">HR</option>
         </select>
       </div>
+      <div class="form-group" id="due-group">
+        <label class="form-label" for="assign-due">Due date <span style="font-weight:400;color:var(--text-muted)">(optional)</span></label>
+        <input class="form-input" id="assign-due" type="date" style="max-width:200px">
+        <div class="form-hint">Learners see it on the course card. Re-assigning with a new date updates it for anyone who hasn't finished.</div>
+      </div>
       <div id="users-group" style="display:none">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
           <label class="form-label" style="margin:0">Select users</label>
@@ -760,7 +765,10 @@ async function doAssign() {
       ids = users.map(u => u.id);
       if (!ids.length) throw new Error('No users found for this filter.');
     }
-    await Enrollments.bulkAssign(courseId, ids, currentAdminUser?.id || null);
+    const due = document.getElementById('assign-due').value || null;
+    const t = new Date(); const today = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+    if (due && due < today) throw new Error('The due date is in the past. Choose today or later, or leave it empty.');
+    await Enrollments.bulkAssign(courseId, ids, currentAdminUser?.id || null, due);
     alertEl.innerHTML = `<div class="alert alert-success">✓ Assigned to ${ids.length} user${ids.length>1?'s':''}.</div>`;
     btn.textContent = 'Done ✓';
     await loadCurrentlyAssigned(courseId);

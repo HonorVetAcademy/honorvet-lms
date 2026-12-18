@@ -50,6 +50,7 @@
         <div class="stat-card"><div class="stat-label" id="s-users-label">Total Users</div><div class="stat-value" id="s-users">—</div></div>
         <div class="stat-card"><div class="stat-label" id="s-courses-label">Total Courses</div><div class="stat-value" id="s-courses">—</div></div>
         <div class="stat-card"><div class="stat-label">Completions</div><div class="stat-value" id="s-completed">—</div></div>
+        <div class="stat-card"><div class="stat-label">Overdue</div><div class="stat-value" id="s-overdue">—</div><div class="stat-sub">past due date, not completed</div></div>
         <div class="stat-card"><div class="stat-label">Self-enrolments</div><div class="stat-value" id="s-self">—</div><div class="stat-sub">learners who enrolled themselves</div></div>
         <div class="stat-card"><div class="stat-label">Compliance Rate</div><div class="stat-value" id="s-compliance">—</div><div class="stat-sub">mandatory courses</div></div>
       </div>
@@ -134,6 +135,9 @@ function switchTab(btn) {
 const SOURCE_LABEL = { self: 'Self-enrolled', assigned: 'Assigned', path: 'Learning path', unknown: 'Not recorded' };
 const SOURCE_BADGE = { self: 'badge-yellow', assigned: 'badge-blue', path: 'badge-green', unknown: 'badge-gray' };
 const sourceOf = e => e.enrollment_source || (e.assigned_by ? 'assigned' : 'unknown');
+const todayStr = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
+const isOverdue = e => !!e.due_date && e.status !== 'completed' && e.due_date < todayStr();
+const fmtDue = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
 
 // Live filter across the visible tab's table rows / compliance cards
 function filterReportRows() {
@@ -189,6 +193,7 @@ let isTrainerView = false;
   document.getElementById('s-users').textContent      = scopedUserCount;
   document.getElementById('s-courses').textContent    = scopedCourseCount;
   document.getElementById('s-completed').textContent  = completed;
+  document.getElementById('s-overdue').textContent    = allEnrollments.filter(isOverdue).length;
   document.getElementById('s-self').textContent       = allEnrollments.filter(e => sourceOf(e) === 'self').length;
   document.getElementById('s-compliance').textContent = compliance + '%';
 
@@ -274,7 +279,7 @@ function renderFullReportTable() {
   }
   document.getElementById('full-report-wrap').innerHTML = `<table>
     <thead><tr>
-      <th>Employee</th><th>Course</th><th>How enrolled</th><th>Assigned By</th><th>Enrolled On</th>
+      <th>Employee</th><th>Course</th><th>How enrolled</th><th>Assigned By</th><th>Enrolled On</th><th>Due</th>
       <th>Completed On</th><th>Time Taken</th><th>Score</th><th>Status</th><th></th>
     </tr></thead>
     <tbody>${rows.map((e, i) => {
@@ -298,7 +303,7 @@ function renderFullReportTable() {
         : '';
       const toggleCell = `<div style="display:flex;gap:4px;flex-wrap:wrap">${viewPart}${resetPart}</div>`;
       const detailRow = wrongCount
-        ? `<tr id="${rowId}" style="display:none"><td colspan="10" style="background:var(--bg-alt,#f8f8f8)">
+        ? `<tr id="${rowId}" style="display:none"><td colspan="11" style="background:var(--bg-alt,#f8f8f8)">
              <div style="padding:10px 6px"><strong style="font-size:12.5px">Missed questions (attempt ${detail.attemptNumber}):</strong>
                <ol style="margin:8px 0 0;padding-left:20px;font-size:12.5px;color:var(--text-muted)">
                  ${detail.wrongQuestions.map(q => `<li style="margin-bottom:10px">
@@ -316,6 +321,7 @@ function renderFullReportTable() {
         <td><span class="badge ${SOURCE_BADGE[src]}">${SOURCE_LABEL[src]}</span></td>
         <td style="color:var(--text-muted)">${assignedByLabel}</td>
         <td style="color:var(--text-muted);white-space:nowrap">${fmtDateTime(e.created_at)}</td>
+        <td style="white-space:nowrap;${isOverdue(e) ? 'color:var(--danger);font-weight:600' : 'color:var(--text-muted)'}">${fmtDue(e.due_date)}${isOverdue(e) ? ' · overdue' : ''}</td>
         <td style="color:var(--text-muted);white-space:nowrap">${e.completed_at ? fmtDateTime(e.completed_at) : '—'}</td>
         <td style="color:var(--text-muted)">${timeTaken}</td>
         <td>${scoreLabel}</td>
@@ -475,7 +481,7 @@ function exportCSV() {
       name: u.name||'', email: u.email||'', role: u.role||'', department: u.department||'',
       course: c.title||e.course_id, mandatory: c.is_mandatory ? 'Yes':'No',
       assignedBy: assigner ? (assigner.name || assigner.email) : '',
-      enrolType: SOURCE_LABEL[sourceOf(e)],
+      enrolType: SOURCE_LABEL[sourceOf(e)], dueDate: e.due_date || '', overdue: isOverdue(e) ? 'Yes' : 'No',
       status: e.status, assignedAt: e.created_at||'', completedAt: e.completed_at||'', timeTaken,
       quizScore: detail ? detail.score + '%' : '',
       quizCorrect: detail ? `${detail.correct}/${detail.total}` : '',
@@ -485,9 +491,9 @@ function exportCSV() {
     };
   }
   const rows = Object.values(byUser);
-  const header = 'Name,Email,Role,Department,Course,Mandatory,Enrolment Type,Assigned By,Status,Enrolled At,Completed At,Time Taken,Quiz Score,Correct/Total,Quiz Passed,Quiz Attempts,Wrong Questions (with their answer and correct answer)';
+  const header = 'Name,Email,Role,Department,Course,Mandatory,Enrolment Type,Assigned By,Status,Enrolled At,Due Date,Overdue,Completed At,Time Taken,Quiz Score,Correct/Total,Quiz Passed,Quiz Attempts,Wrong Questions (with their answer and correct answer)';
   const csv = [header, ...rows.map(r =>
-    [r.name,r.email,r.role,r.department,r.course,r.mandatory,r.enrolType,r.assignedBy,r.status,r.assignedAt,r.completedAt,r.timeTaken,r.quizScore,r.quizCorrect,r.quizPassed,r.quizAttempts,r.wrongQuestions]
+    [r.name,r.email,r.role,r.department,r.course,r.mandatory,r.enrolType,r.assignedBy,r.status,r.assignedAt,r.dueDate,r.overdue,r.completedAt,r.timeTaken,r.quizScore,r.quizCorrect,r.quizPassed,r.quizAttempts,r.wrongQuestions]
       .map(v => `"${String(v).replace(/"/g,'""')}"`)
       .join(',')
   )].join('\n');
