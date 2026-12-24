@@ -70,6 +70,10 @@ function renderNav(activePage, user) {
     { href: 'microlearning.html', icon: iconCoffee(), label: 'Microlearning', page: 'microlearning' },
   ];
 
+  if (!isAdmin) {
+    items.push({ href: 'my-sessions.html', icon: iconQuiz(), label: 'My 1:1 Sessions', page: 'my-sessions' });
+  }
+
   if (isAdmin || isManager || isTrainer) {
     items.push({ href: 'reports.html', icon: iconChart(), label: 'Reports', page: 'reports' });
   }

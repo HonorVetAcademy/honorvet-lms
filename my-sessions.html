@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My 1:1 Sessions — HonorVet Academy</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="icon" type="image/png" href="assets/logo-icon.png">
+  <style>
+    .ms-list { display: grid; gap: 14px; max-width: 760px; }
+    .ms-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+    .ms-score { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .ms-meta { font-size: 12.5px; color: var(--text-muted); margin-top: 4px; }
+    .ms-feedback { margin-top: 14px; padding: 12px 14px; background: var(--surface-2); border-radius: 8px; font-size: 13.5px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="sidebar-logo">
+      <img class="logo-mark" src="assets/logo-icon.png" alt="HonorVet Technologies">
+      <div class="logo-text-wrap">
+        <div class="logo-text" id="app-name">HonorVet Academy</div>
+        <div class="logo-sub">Learning Platform</div>
+      </div>
+    </div>
+    <nav class="nav-section"><div class="nav-label">Menu</div><div id="nav-links"></div></nav>
+    <div class="sidebar-footer"><div class="user-chip" id="user-chip"></div></div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div>
+        <div class="topbar-title">My 1:1 Sessions</div>
+        <div class="topbar-sub">Quizzes your trainer takes with you one on one, and your results.</div>
+      </div>
+      <div class="topbar-actions"><div id="notif-bell-wrap"></div></div>
+    </header>
+    <div class="page"><div id="ms-area"><div class="spinner"></div></div></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/db.js"></script>
+<script src="js/app.js"></script>
+<script>
+document.getElementById('app-name').textContent = APP_CONFIG.appName;
+
+(async () => {
+  const me = await requireAuth();
+  if (!me) return;
+  renderNav('my-sessions', me);
+  renderUserChip(me);
+  renderNotifBell(me.id, 'notif-bell-wrap');
+
+  const area = document.getElementById('ms-area');
+  let list;
+  try { list = await LiveQuiz.getMine(); }
+  catch (e) { area.innerHTML = `<div class="alert alert-error">Couldn't load your sessions: ${escHtml(e.message)}</div>`; return; }
+
+  if (!list.length) {
+    area.innerHTML = '<div class="empty-state"><strong>No 1:1 sessions yet</strong><p>When a trainer assigns you a 1:1 quiz, it shows here.</p></div>';
+    return;
+  }
+  area.innerHTML = `<div class="ms-list">${list.map(card).join('')}</div>`;
+})();
+
+function card(s) {
+  const pending = s.status === 'assigned';
+  const badge = pending ? '<span class="badge badge-yellow">Pending</span>'
+    : s.passed ? '<span class="badge badge-green">Passed</span>' : '<span class="badge badge-red">Not passed</span>';
+  const meta = pending
+    ? `Assigned ${fmtDateTime(s.assigned_at)} · your trainer will take this with you in a 1:1 session · pass mark ${s.passing_score}%`
+    : `Session on ${fmtDateTime(s.conducted_at)} · pass mark ${s.passing_score}%`;
+  return `<div class="card card-body">
+    <div class="ms-head">
+      <div><div class="card-title">${escHtml(s.title)}</div><div class="ms-meta">${meta}</div></div>
+      <div style="text-align:right">${pending ? '' : `<div class="ms-score">${s.score}%</div>`}${badge}</div>
+    </div>
+    ${!pending && s.feedback ? `<div class="ms-feedback"><strong>Trainer feedback</strong>\n${escHtml(s.feedback)}</div>` : ''}
+  </div>`;
+}
+</script>
+</body>
+</html>

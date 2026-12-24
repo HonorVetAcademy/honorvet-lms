@@ -531,6 +531,11 @@ const LiveQuiz = {
     if (error) throw error;
     return data || [];
   },
+  async getMine() {   // own sessions, summary only (see supabase-my-quizzes.sql)
+    const { data, error } = await sb().rpc('my_quiz_sessions');
+    if (error) throw error;
+    return data || [];
+  },
   async assign(quiz, userIds) {
     const stamp = Date.now();
     const rows = userIds.map((uid, i) => ({
@@ -539,12 +544,16 @@ const LiveQuiz = {
     }));
     const { data, error } = await sb().from('live_quiz_sessions').insert(rows).select();
     if (error) throw error;
+    await Notifications.bulkCreate(userIds, 'quiz_assigned', `1:1 quiz assigned: ${quiz.title}`,
+      'Your trainer will take this with you in a 1:1 session. See My 1:1 Sessions.');
     return data || [];
   },
   async complete(id, fields) {
     const { data, error } = await sb().from('live_quiz_sessions')
       .update({ ...fields, status: 'completed', conducted_at: new Date().toISOString() }).eq('id', id).select().single();
     if (error) throw error;
+    await Notifications.create(data.user_id, 'quiz_result', `1:1 result: ${data.title}`,
+      `You scored ${data.score}% (${data.passed ? 'passed' : 'not passed'}). See My 1:1 Sessions.`);
     return data;
   },
   async remove(id) {
