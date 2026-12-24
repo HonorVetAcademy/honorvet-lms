@@ -11,6 +11,10 @@
     .ms-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
     .ms-score { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
     .ms-meta { font-size: 12.5px; color: var(--text-muted); margin-top: 4px; }
+    .ms-q { margin-bottom: 14px; }
+    .ms-q-title { font-size: 14px; font-weight: 600; margin-bottom: 10px; white-space: pre-wrap; }
+    .ms-opt { display: flex; align-items: center; gap: 9px; padding: 6px 2px; cursor: pointer; font-size: 13.5px; }
+    .ms-bar { position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--surface); border: 1px solid var(--border-2); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 14px; font-size: 13px; }
     .ms-feedback { margin-top: 14px; padding: 12px 14px; background: var(--surface-2); border-radius: 8px; font-size: 13.5px; white-space: pre-wrap; }
   </style>
 </head>
@@ -32,7 +36,7 @@
     <header class="topbar">
       <div>
         <div class="topbar-title">My 1:1 Sessions</div>
-        <div class="topbar-sub">Quizzes your trainer takes with you one on one, and your results.</div>
+        <div class="topbar-sub">Your one-on-one quizzes and results.</div>
       </div>
       <div class="topbar-actions"><div id="notif-bell-wrap"></div></div>
     </header>
@@ -47,13 +51,18 @@
 <script>
 document.getElementById('app-name').textContent = APP_CONFIG.appName;
 
+let run = null;   // the quiz being taken: { id, questions, answers, deadline, timer, sending }
+
 (async () => {
   const me = await requireAuth();
   if (!me) return;
   renderNav('my-sessions', me);
   renderUserChip(me);
   renderNotifBell(me.id, 'notif-bell-wrap');
+  await loadList();
+})();
 
+async function loadList() {
   const area = document.getElementById('ms-area');
   let list;
   try { list = await LiveQuiz.getMine(); }
@@ -64,23 +73,101 @@ document.getElementById('app-name').textContent = APP_CONFIG.appName;
     return;
   }
   area.innerHTML = `<div class="ms-list">${list.map(card).join('')}</div>`;
-})();
+}
 
 function card(s) {
-  const pending = s.status === 'assigned';
+  const pending = s.status === 'assigned', waiting = s.status === 'submitted';
   const badge = pending ? '<span class="badge badge-yellow">Pending</span>'
+    : waiting ? '<span class="badge badge-blue">Being marked</span>'
     : s.passed ? '<span class="badge badge-green">Passed</span>' : '<span class="badge badge-red">Not passed</span>';
   const meta = pending
-    ? `Assigned ${fmtDateTime(s.assigned_at)} · your trainer will take this with you in a 1:1 session · pass mark ${s.passing_score}%`
-    : `Session on ${fmtDateTime(s.conducted_at)} · pass mark ${s.passing_score}%`;
+    ? `Assigned ${fmtDateTime(s.assigned_at)} · pass mark ${s.passing_score}%`
+    : waiting ? `Submitted ${fmtDateTime(s.conducted_at)} · your score appears once your trainer has marked the written answers`
+    : `Completed ${fmtDateTime(s.conducted_at)} · pass mark ${s.passing_score}%`;
   return `<div class="card card-body">
     <div class="ms-head">
       <div><div class="card-title">${escHtml(s.title)}</div><div class="ms-meta">${meta}</div></div>
-      <div style="text-align:right">${pending ? '' : `<div class="ms-score">${s.score}%</div>`}${badge}</div>
+      <div style="text-align:right">${pending || waiting ? '' : `<div class="ms-score">${s.score}%</div>`}${badge}</div>
     </div>
-    ${!pending && s.feedback ? `<div class="ms-feedback"><strong>Trainer feedback</strong>\n${escHtml(s.feedback)}</div>` : ''}
+    ${pending ? `<div style="margin-top:14px"><button class="btn btn-primary" onclick="startQuiz('${escHtml(s.id)}', this)">Start quiz</button></div>` : ''}
+    ${!pending && !waiting && s.feedback ? `<div class="ms-feedback"><strong>Trainer feedback</strong>\n${escHtml(s.feedback)}</div>` : ''}
   </div>`;
 }
+
+// ── Taking a quiz ────────────────────────────────────────────────
+const draftKey = id => 'quizDraft:' + id;
+
+async function startQuiz(id, btn) {
+  if (!confirm('Start now? You have one attempt. If the quiz is timed, the clock keeps running even if you close this page.')) return;
+  btn.disabled = true;
+  let quiz;
+  try { quiz = await LiveQuiz.start(id); }
+  catch (e) { btn.disabled = false; return toast('Could not start: ' + e.message, 'error'); }
+
+  let saved = null;   // answers typed before a refresh
+  try { saved = JSON.parse(localStorage.getItem(draftKey(id))); } catch (e) { /* ignore */ }
+  const blank = quiz.questions.map(q => q.type === 'text' ? { text: '' } : []);
+  run = { id, questions: quiz.questions, sending: false, timer: null,
+          answers: Array.isArray(saved) && saved.length === blank.length ? saved : blank,
+          deadline: quiz.seconds_left == null ? null : Date.now() + quiz.seconds_left * 1000 };
+  renderQuiz(quiz);
+  if (run.deadline) { tick(); if (run) run.timer = setInterval(tick, 500); }
+}
+
+function renderQuiz(quiz) {
+  document.getElementById('ms-area').innerHTML = `<div style="max-width:760px">
+    <div class="ms-bar"><strong>${escHtml(quiz.title)}</strong>
+      ${run.deadline ? '<span>Time left <b id="ms-clock" style="font-size:20px;font-variant-numeric:tabular-nums"></b></span>' : '<span>No time limit</span>'}</div>
+    ${run.questions.map((q, qi) => `<div class="card card-body ms-q">
+      <div class="ms-q-title">${qi + 1}. ${escHtml(q.text)}${q.type === 'multi' ? ' <span style="font-weight:400;color:var(--text-muted);font-size:12px">(select all that apply)</span>' : ''}</div>
+      ${q.type === 'text'
+        ? `<textarea class="form-textarea" maxlength="4000" placeholder="Type your answer…" oninput="setText(${qi}, this.value)">${escHtml(run.answers[qi].text || '')}</textarea>`
+        : q.options.map((o, oi) => `<label class="ms-opt"><input type="${q.type === 'multi' ? 'checkbox' : 'radio'}" name="q-${qi}" value="${oi}" ${run.answers[qi].includes(oi) ? 'checked' : ''} onchange="setChoice(${qi})">${escHtml(o)}</label>`).join('')}
+    </div>`).join('')}
+    <button class="btn btn-primary" id="ms-submit" style="width:100%;justify-content:center" onclick="submitQuiz(false)">Submit answers</button>
+  </div>`;
+  window.scrollTo({ top: 0 });
+}
+
+function saveDraft() { try { localStorage.setItem(draftKey(run.id), JSON.stringify(run.answers)); } catch (e) { /* ignore */ } }
+function setText(qi, v) { run.answers[qi] = { text: v }; saveDraft(); }
+function setChoice(qi) {
+  run.answers[qi] = Array.from(document.querySelectorAll(`input[name="q-${qi}"]:checked`)).map(el => parseInt(el.value, 10));
+  saveDraft();
+}
+
+function tick() {
+  if (!run || !run.deadline) return;
+  const left = Math.max(0, Math.round((run.deadline - Date.now()) / 1000));
+  const el = document.getElementById('ms-clock');
+  if (el) { el.textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0'); el.style.color = left <= 60 ? 'var(--red)' : ''; }
+  if (left === 0) { clearInterval(run.timer); submitQuiz(true); }
+}
+
+async function submitQuiz(timeUp) {
+  if (!run || run.sending) return;
+  if (!timeUp) {
+    const missing = run.questions.findIndex((q, i) => q.type === 'text' ? !(run.answers[i].text || '').trim() : !run.answers[i].length);
+    if (missing !== -1) return toast(`Question ${missing + 1} has no answer yet.`, 'error');
+    if (!confirm('Submit your answers? You can’t change them afterwards.')) return;
+  }
+  if (!run || run.sending) return;   // the timer may have submitted while the box was open
+  run.sending = true;
+  const btn = document.getElementById('ms-submit');
+  btn.disabled = true; btn.textContent = 'Submitting…';
+  try {
+    const result = await LiveQuiz.submit(run.id, run.answers);
+    clearInterval(run.timer);
+    try { localStorage.removeItem(draftKey(run.id)); } catch (e) { /* ignore */ }
+    run = null;
+    toast(timeUp ? 'Time is up. Your answers were submitted.' : result.status === 'completed' ? `Submitted. You scored ${result.score}%.` : 'Submitted. Your trainer will mark it.', 'success');
+    await loadList();
+  } catch (e) {
+    run.sending = false; btn.disabled = false; btn.textContent = 'Submit answers';
+    toast('Could not submit: ' + e.message + ' Your answers are still here, so try again.', 'error');
+  }
+}
+window.addEventListener('beforeunload', e => { if (run) { e.preventDefault(); e.returnValue = ''; } });
 </script>
 </body>
 </html>

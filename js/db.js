@@ -536,6 +536,16 @@ const LiveQuiz = {
     if (error) throw error;
     return data || [];
   },
+  async start(id) {
+    const { data, error } = await sb().rpc('start_my_quiz', { p_id: id });
+    if (error) throw error;
+    return data;
+  },
+  async submit(id, answers) {
+    const { data, error } = await sb().rpc('submit_my_quiz', { p_id: id, p_answers: answers });
+    if (error) throw error;
+    return data;
+  },
   async assign(quiz, userIds) {
     const stamp = Date.now();
     const rows = userIds.map((uid, i) => ({
@@ -545,7 +555,7 @@ const LiveQuiz = {
     const { data, error } = await sb().from('live_quiz_sessions').insert(rows).select();
     if (error) throw error;
     await Notifications.bulkCreate(userIds, 'quiz_assigned', `1:1 quiz assigned: ${quiz.title}`,
-      'Your trainer will take this with you in a 1:1 session. See My 1:1 Sessions.');
+      'Open My 1:1 Sessions to take it.');
     return data || [];
   },
   async complete(id, fields) {

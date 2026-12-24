@@ -25,7 +25,7 @@
     <header class="topbar">
       <div>
         <div class="topbar-title">1:1 Quiz Sessions</div>
-        <div class="topbar-sub">Create trainer-led quizzes, assign them to employees, and score each session</div>
+        <div class="topbar-sub">Create quizzes, assign them to employees, and mark their answers</div>
       </div>
       <div class="topbar-actions" style="display:flex;align-items:center;gap:10px">
         <div id="notif-bell-wrap"></div>
@@ -53,6 +53,7 @@
               <select class="mini-select" id="filter-result">
                 <option value="">All statuses</option>
                 <option value="pending">Pending</option>
+                <option value="review">To mark</option>
                 <option value="pass">Passed</option>
                 <option value="fail">Failed</option>
               </select>
@@ -135,7 +136,7 @@ let assignQuiz = null, assignPicked = new Set(), tab = 'quizzes', busy = false;
 const nameOf = id => userById[id]?.name || userById[id]?.email || 'Unknown user';
 const fmtDay = d => { if (!d) return '—'; const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); };
 const todayStr = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
-const statusOf = s => s.status === 'assigned' ? 'pending' : (s.passed ? 'pass' : 'fail');
+const statusOf = s => s.status === 'assigned' ? 'pending' : s.status === 'submitted' ? 'review' : (s.passed ? 'pass' : 'fail');
 function sameSet(a, b) { return a.length === b.length && a.every(x => b.includes(x)); }
 function quizOf(s) { return quizzes.find(q => q.id === s.quiz_id) || null; }
 
@@ -150,12 +151,13 @@ function renderAll() { renderStats(); renderQuizzes(); renderResults(); setTab(t
 
 function renderStats() {
   const done = sessions.filter(s => s.status === 'completed');
-  const pending = sessions.length - done.length;
+  const pending = sessions.filter(s => s.status === 'assigned').length;
+  const toMark = sessions.filter(s => s.status === 'submitted').length;
   const passed = done.filter(s => s.passed).length;
   const avg = done.length ? Math.round(done.reduce((a, s) => a + s.score, 0) / done.length) : null;
   document.getElementById('stats').innerHTML = [
     ['Quizzes', quizzes.length, 'created'],
-    ['Awaiting session', pending, 'assigned, not yet scored'],
+    ['To mark', toMark, `${pending} not taken yet`],
     ['Pass rate', done.length ? Math.round(passed / done.length * 100) + '%' : '—', `${passed} of ${done.length} scored`],
     ['Average score', avg === null ? '—' : avg + '%', 'across scored sessions'],
   ].map(([l, v, sub]) => `<div class="stat-card"><div class="stat-label">${l}</div><div class="stat-value">${v}</div><div class="stat-sub">${sub}</div></div>`).join('');
@@ -268,16 +270,17 @@ function renderResults() {
     <thead><tr><th>Employee</th><th>Topic</th><th>Session held</th><th>Score</th><th>Status</th><th>Scored on</th><th></th></tr></thead>
     <tbody>${rows.map(s => {
       const st = statusOf(s), qz = quizOf(s);
-      const badge = st === 'pending' ? '<span class="badge badge-yellow">Pending</span>' : st === 'pass' ? '<span class="badge badge-green">Passed</span>' : '<span class="badge badge-red">Failed</span>';
+      const open = st === 'pending' || st === 'review';   // no score yet
+      const badge = st === 'pending' ? '<span class="badge badge-yellow">Pending</span>' : st === 'review' ? '<span class="badge badge-blue">To mark</span>' : st === 'pass' ? '<span class="badge badge-green">Passed</span>' : '<span class="badge badge-red">Failed</span>';
       return `<tr>
         <td><strong>${escHtml(nameOf(s.user_id))}</strong></td>
         <td>${escHtml(s.title || qz?.title || '—')}</td>
         <td style="white-space:nowrap">${fmtDay(qz?.session_date)}</td>
-        <td style="white-space:nowrap">${st === 'pending' ? '—' : `<strong>${s.score}%</strong> <span style="color:var(--text-muted)">(${s.correct_count}/${s.total})</span>`}</td>
+        <td style="white-space:nowrap">${open ? '—' : `<strong>${s.score}%</strong> <span style="color:var(--text-muted)">(${s.correct_count}/${s.total})</span>`}</td>
         <td>${badge}</td>
-        <td style="white-space:nowrap">${st === 'pending' ? '—' : fmtDateTime(s.conducted_at)}</td>
+        <td style="white-space:nowrap">${open ? '—' : fmtDateTime(s.conducted_at)}</td>
         <td style="white-space:nowrap">
-          ${st === 'pending' ? `<button class="btn btn-primary btn-sm" onclick="startScoring('${s.id}')">Score session</button>` : `<button class="btn btn-ghost btn-sm" onclick="viewSession('${s.id}')">View</button>`}
+          ${open ? `<button class="btn btn-primary btn-sm" onclick="startScoring('${s.id}')">${st === 'review' ? 'Mark answers' : 'Score session'}</button>` : `<button class="btn btn-ghost btn-sm" onclick="viewSession('${s.id}')">View</button>`}
           <button class="btn btn-ghost btn-sm" onclick="deleteSession('${s.id}')">${st === 'pending' ? 'Unassign' : 'Delete'}</button>
         </td></tr>`;
     }).join('')}</tbody></table></div>`;
@@ -324,7 +327,7 @@ async function deleteSession(id) {
   const s = sessions.find(x => x.id === id);
   if (!s) return;
   const pending = s.status === 'assigned';
-  if (!confirm(pending ? `Unassign “${s.title}” from ${nameOf(s.user_id)}?` : `Delete the scored session for ${nameOf(s.user_id)} (“${s.title}”)? This can't be undone.`)) return;
+  if (!confirm(pending ? `Unassign “${s.title}” from ${nameOf(s.user_id)}?` : `Delete the ${s.status === 'submitted' ? 'submitted answers' : 'scored session'} for ${nameOf(s.user_id)} (“${s.title}”)? This can't be undone.`)) return;
   try {
     if (!(await LiveQuiz.remove(id))) { toast("Nothing was deleted — you may not have permission.", 'error'); return; }
     sessions = sessions.filter(x => x.id !== id);
@@ -389,7 +392,7 @@ function renderBuilder() {
     </div>
     <div class="card card-body" style="margin-bottom:18px">
       <div class="card-title" style="margin-bottom:4px">Questions</div>
-      <div class="form-hint" style="margin:0 0 16px">Multiple-choice questions are scored automatically. Written-answer questions are marked by the trainer during the session.</div>
+      <div class="form-hint" style="margin:0 0 16px">Multiple-choice questions are scored automatically. Written-answer questions are marked by the trainer.</div>
       <div id="q-list"></div>
       <button class="btn btn-secondary" onclick="addQuestion()">+ Add question</button>
     </div>
@@ -495,20 +498,24 @@ async function saveQuiz() {
 // ── Score a session ──────────────────────────────────────────────
 function startScoring(sessionId) {
   const session = sessions.find(s => s.id === sessionId);
-  const quiz = session && quizOf(session);
+  const review = session?.status === 'submitted';   // the employee already answered
+  const quiz = review ? { title: session.title, passing_score: session.passing_score, questions: session.questions, minutes_per_question: 0 }
+                      : session && quizOf(session);
   if (!quiz) return toast('This quiz no longer exists.', 'error');
-  scoring = { session, quiz, answers: quiz.questions.map(q => q.type === 'text' ? { text: '', ok: null } : []), feedback: '' };
+  const answers = review ? JSON.parse(JSON.stringify(session.answers))
+                         : quiz.questions.map(q => q.type === 'text' ? { text: '', ok: null } : []);
+  scoring = { session, quiz, review, answers, feedback: '' };
   renderRun(); show('work');
 }
 
 function renderRun() {
-  const { session, quiz } = scoring;
+  const { session, quiz, review, answers } = scoring;
   document.getElementById('work-view').innerHTML = `
     <button class="btn btn-ghost btn-sm" onclick="if (confirm('Cancel this session? Nothing has been saved.')) leave()" style="margin-bottom:14px">← Cancel session</button>
     <div class="card card-body" style="margin-bottom:18px;display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-items:center">
       <div><div class="card-title" style="margin-bottom:2px">${escHtml(quiz.title)}</div>
       <div class="card-text">${escHtml(nameOf(session.user_id))} · ${quiz.questions.length} question${quiz.questions.length !== 1 ? 's' : ''} · pass mark ${quiz.passing_score}%</div></div>
-      <span class="badge badge-yellow">Session in progress</span>
+      <span class="badge badge-yellow">${review ? 'Marking answers' : 'Session in progress'}</span>
     </div>
     ${runSeconds(quiz) ? `<div style="position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--border-2);border-radius:var(--radius);padding:10px 14px;margin-bottom:14px;font-size:13px">
       <span id="run-timer-label">Time remaining <span style="color:var(--text-muted)">(${quiz.minutes_per_question} min × ${quiz.questions.length} question${quiz.questions.length !== 1 ? 's' : ''})</span></span>
@@ -517,7 +524,7 @@ function renderRun() {
         <button type="button" class="btn btn-ghost btn-sm" id="run-timer-btn">Pause</button>
       </span>
     </div>` : ''}
-    <div class="form-hint" style="margin:0 0 14px">Ask each question and record the employee's answer. For written answers, mark whether it meets expectations. It's scored when you finish.</div>
+    <div class="form-hint" style="margin:0 0 14px">${review ? "These are the employee's own answers. Mark each written answer; multiple choice is already scored." : "Ask each question and record the employee's answer. For written answers, mark whether it meets expectations. It's scored when you finish."}</div>
     <form id="run-form">
       ${quiz.questions.map((q, qi) => `
         <div class="card card-body" style="margin-bottom:14px">
@@ -525,13 +532,13 @@ function renderRun() {
             ${q.type === 'multi' ? '<span style="font-weight:400;color:var(--text-muted);font-size:12px"> (select all that apply)</span>' : ''}</div>
           ${q.type === 'text' ? `
             ${q.guide ? `<div style="font-size:12.5px;color:var(--text-muted);background:var(--surface);border:1px solid var(--border-2);border-radius:var(--radius);padding:10px 12px;margin-bottom:10px;white-space:pre-wrap"><strong>Reviewer guide:</strong> ${escHtml(q.guide)}</div>` : ''}
-            <textarea class="form-textarea" placeholder="Record the employee's answer…" oninput="scoring.answers[${qi}].text = this.value"></textarea>
+            <textarea class="form-textarea" placeholder="${review ? 'No answer given' : "Record the employee's answer…"}" ${review ? 'readonly' : ''} oninput="scoring.answers[${qi}].text = this.value">${review ? escHtml(answers[qi].text || '') : ''}</textarea>
             <div style="display:flex;gap:18px;margin-top:10px;font-size:13.5px">
               <label style="cursor:pointer"><input type="radio" name="r-${qi}" onchange="scoring.answers[${qi}].ok = true"> Meets expectations</label>
               <label style="cursor:pointer"><input type="radio" name="r-${qi}" onchange="scoring.answers[${qi}].ok = false"> Needs improvement</label>
             </div>` : q.options.map((o, oi) => `
             <label style="display:flex;align-items:center;gap:9px;padding:6px 2px;cursor:pointer;font-size:13.5px">
-              <input type="${q.type === 'multi' ? 'checkbox' : 'radio'}" name="r-${qi}" value="${oi}" onchange="recordAnswer(${qi})">
+              <input type="${q.type === 'multi' ? 'checkbox' : 'radio'}" name="r-${qi}" value="${oi}" ${review ? 'disabled' : ''} ${review && answers[qi].includes(oi) ? 'checked' : ''} onchange="recordAnswer(${qi})">
               ${escHtml(o)}
             </label>`).join('')}
         </div>`).join('')}
@@ -591,7 +598,7 @@ async function finishSession(e) {
   if (busy) return;
   const { session, quiz, answers, feedback } = scoring;
   const isRight = (q, i) => q.type === 'text' ? answers[i].ok === true : sameSet(answers[i], q.correct);
-  const missing = quiz.questions.findIndex((q, i) => q.type === 'text' ? answers[i].ok === null : !answers[i].length);
+  const missing = quiz.questions.findIndex((q, i) => q.type === 'text' ? answers[i].ok === null : !scoring.review && !answers[i].length);
   if (missing !== -1) return toast(quiz.questions[missing].type === 'text' ? `Question ${missing + 1}: mark whether the answer meets expectations.` : `Question ${missing + 1} has no answer recorded.`, 'error');
   const correctCount = quiz.questions.filter(isRight).length;
   const total = quiz.questions.length;
