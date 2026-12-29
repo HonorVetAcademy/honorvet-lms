@@ -88,6 +88,7 @@
       <button class="modal-close" onclick="closeModal('assign-modal')">&times;</button>
     </div>
     <div class="modal-body">
+      <div class="form-hint" style="margin:0 0 10px">Anyone who has finished this quiz can be assigned it again. Their earlier result is kept.</div>
       <div class="topbar-search" style="margin-bottom:12px;width:100%">
         <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         <input type="search" id="assign-search" placeholder="Search employees…" oninput="renderAssignList()">
@@ -139,6 +140,11 @@ const todayStr = () => { const t = new Date(); return `${t.getFullYear()}-${Stri
 const statusOf = s => s.status === 'assigned' ? 'pending' : s.status === 'submitted' ? 'review' : (s.passed ? 'pass' : 'fail');
 function sameSet(a, b) { return a.length === b.length && a.every(x => b.includes(x)); }
 function quizOf(s) { return quizzes.find(q => q.id === s.quiz_id) || null; }
+function attemptNo(s) {   // 1 for the first time this person was given this quiz, 2 for the next, and so on
+  if (!s.quiz_id) return 1;
+  const when = x => new Date(x.assigned_at || x.conducted_at);
+  return sessions.filter(x => x.quiz_id === s.quiz_id && x.user_id === s.user_id && when(x) <= when(s)).length;
+}
 
 function setTab(t) {
   tab = t;
@@ -217,16 +223,21 @@ function openAssign(quizId) {
   openModal('assign-modal');
 }
 function renderAssignList() {
-  const already = new Set(sessions.filter(s => s.quiz_id === assignQuiz.id).map(s => s.user_id));
+  const mine = sessions.filter(s => s.quiz_id === assignQuiz.id);
   const q = document.getElementById('assign-search').value.toLowerCase().trim();
   const users = allUsers.filter(u => !q || (u.name || '').toLowerCase().includes(q) || (u.real_name || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q));
   document.getElementById('assign-list').innerHTML = users.length ? users.map(u => {
-    const has = already.has(u.id);
-    return `<label style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--border-2);${has ? 'opacity:.55;cursor:default' : 'cursor:pointer'}">
-      <input type="checkbox" ${has ? 'disabled checked' : ''} ${assignPicked.has(u.id) ? 'checked' : ''} onchange="togglePick('${u.id}', this.checked)">
+    // Blocked only while an attempt is still open. A finished one can be assigned again.
+    const theirs = mine.filter(s => s.user_id === u.id);
+    const open = theirs.find(s => s.status !== 'completed');
+    const last = theirs.filter(s => s.status === 'completed').sort((a, b) => new Date(b.conducted_at) - new Date(a.conducted_at))[0];
+    const note = open ? `<span class="badge badge-gray">${open.status === 'submitted' ? 'Waiting to be marked' : 'Already pending'}</span>`
+      : last ? `<span class="badge ${last.passed ? 'badge-green' : 'badge-red'}">Last: ${last.score}% ${last.passed ? 'passed' : 'failed'}</span>` : '';
+    return `<label style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--border-2);${open ? 'opacity:.55;cursor:default' : 'cursor:pointer'}">
+      <input type="checkbox" ${open ? 'disabled checked' : ''} ${assignPicked.has(u.id) ? 'checked' : ''} onchange="togglePick('${u.id}', this.checked)">
       <span style="flex:1;font-size:13.5px"><strong>${escHtml(u.name || u.email)}</strong>
         <span style="color:var(--text-muted)">${u.designation ? ' · ' + escHtml(u.designation) : ''}</span></span>
-      ${has ? '<span class="badge badge-gray">Already assigned</span>' : ''}</label>`;
+      ${note}</label>`;
   }).join('') : '<div style="padding:18px;text-align:center;color:var(--text-muted);font-size:13px">No employees match.</div>';
   updateAssignCount();
 }
@@ -274,7 +285,7 @@ function renderResults() {
       const badge = st === 'pending' ? '<span class="badge badge-yellow">Pending</span>' : st === 'review' ? '<span class="badge badge-blue">To mark</span>' : st === 'pass' ? '<span class="badge badge-green">Passed</span>' : '<span class="badge badge-red">Failed</span>';
       return `<tr>
         <td><strong>${escHtml(nameOf(s.user_id))}</strong></td>
-        <td>${escHtml(s.title || qz?.title || '—')}</td>
+        <td>${escHtml(s.title || qz?.title || '—')}${attemptNo(s) > 1 ? ` <span class="badge badge-gray" style="margin-left:4px">Attempt ${attemptNo(s)}</span>` : ''}</td>
         <td style="white-space:nowrap">${fmtDay(qz?.session_date)}</td>
         <td style="white-space:nowrap">${open ? '—' : `<strong>${s.score}%</strong> <span style="color:var(--text-muted)">(${s.correct_count}/${s.total})</span>`}</td>
         <td>${badge}</td>
